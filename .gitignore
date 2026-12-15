@@ -1,0 +1,12 @@
+# Memuat NIM anggota, jadi tidak ikut ke repo
+*.ipynb
+
+# Bisa dibuat atau diunduh ulang
+data/
+figures/
+__pycache__/
+
+# Pengaturan alat lokal
+.claude/
+.impeccable/
+.vercel/

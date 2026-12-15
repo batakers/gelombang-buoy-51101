@@ -1,0 +1,142 @@
+// Bagian "Tebak gelombang": pengunjung menebak tinggi gelombang dari kecepatan angin.
+"use strict";
+
+(() => {
+  const JUMLAH = 5, MAKS = 9;                               // jumlah soal; batas tebakan dalam meter
+  const papan = el("tebak-laut"), sebaran = el("tebak-sebaran"), input = el("tebak-nilai"), tombol = el("tebak-kunci"), lihat = el("tebak-lihat");
+  const RATA = rata(lengkap.map(i => wvht[i]));
+  let soal = [], ke = 0, tahap = "tebak", galat = [], galatRata = [];      // tahap: tebak, terbuka, atau selesai
+
+  // Satu soal dari tiap lapisan tinggi gelombang, supaya laut tenang sampai gelombang besar sama-sama muncul
+  const urut = lengkap.filter(i => wdir[i] !== null).sort((a, b) => wvht[a] - wvht[b]);
+  const LAPISAN = [[0, .2], [.2, .5], [.5, .8], [.8, .95], [.95, 1]];
+  function acakSoal() {
+    soal = LAPISAN.map(([a, b]) => urut[Math.floor((a + Math.random() * (b - a)) * urut.length)]);
+    for (let k = soal.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [soal[k], soal[j]] = [soal[j], soal[k]];
+    }
+    ke = 0; galat = []; galatRata = [];
+  }
+  // Semua jam yang kecepatan anginnya berbeda paling banyak 0,5 m/s dari soal
+  const jamMirip = i => lengkap.filter(j => Math.abs(wspd[j] - wspd[i]) <= .5);
+
+  // ---------- Gelombang yang bisa ditarik ----------
+  const L = 420, T = 300, PX = 26, AIR = 178, XB = 150;     // ukuran gambar; 26 piksel = 1 meter; XB = letak buoy
+  function ombak(tinggi) {
+    let d = "";
+    for (let x = 0; x <= L; x += 6) d += `${x ? "L" : "M"}${x} ${(AIR - tinggi / 2 * PX * Math.cos((x - XB) / L * 4 * Math.PI)).toFixed(1)}`;
+    return d;
+  }
+  function buoy(tinggi) {                                   // buoy dan orang 1,7 m di puncak gelombang sebagai pembanding
+    const grup = svg("g", { transform: `translate(${XB} ${AIR - tinggi / 2 * PX})` });
+    grup.append(
+      svg("path", { d: `M${-.55 * PX} ${-.4 * PX}L0 ${-3.8 * PX}L${.55 * PX} ${-.4 * PX}`, fill: "none", stroke: WARNA.tinta, "stroke-width": 2.5 }),
+      svg("path", { d: `M${-1.5 * PX} ${-.45 * PX}H${1.5 * PX}L${1.15 * PX} ${.5 * PX}H${-1.15 * PX}Z`, fill: WARNA.buoy }),
+      svg("circle", { cx: 1.02 * PX, cy: -2 * PX, r: .16 * PX, fill: WARNA.tinta }),
+      svg("path", { d: `M${1.02 * PX} ${-1.6 * PX}V${-.6 * PX}`, stroke: WARNA.tinta, "stroke-width": .28 * PX, "stroke-linecap": "round" }),
+    );
+    return grup;
+  }
+  function gambarLaut() {
+    const t = +input.value, asli = wvht[soal[ke]], dasar = `L${L} ${T}L0 ${T}Z`;
+    if (tahap === "tebak") {
+      const atas = AIR - t / 2 * PX, bawah = AIR + t / 2 * PX, x = 345;
+      papan.replaceChildren(
+        svg("path", { d: ombak(t) + dasar, fill: WARNA.gelombang }), buoy(t),
+        svg("path", { d: `M${x} ${atas}V${bawah}M${x - 9} ${atas}h18M${x - 9} ${bawah}h18`, stroke: WARNA.tinta, "stroke-width": 2.5 }),
+        svg("text", { x: x + 14, y: atas - 8, "text-anchor": "middle", class: "t-penanda" }, angka(t, 1) + " m"),
+      );
+    } else {
+      papan.replaceChildren(
+        svg("path", { d: ombak(asli) + dasar, fill: WARNA.gelombang }), buoy(asli),
+        svg("path", { d: ombak(t), fill: "none", stroke: WARNA.tinta, "stroke-width": 3 }),
+      );
+    }
+    el("tebak-angka").textContent = angka(t, 1) + " m";
+  }
+
+  // ---------- Sebaran gelombang pada angin yang mirip ----------
+  function gambarSebaran() {
+    const i = soal[ke], W = sebaran.clientWidth || 500, H = 230, tepi = 8, dasar = H - 30, px = v => tepi + v / MAKS * (W - 2 * tepi);
+    const isi = [];
+    if (tahap !== "tebak") {
+      const n = new Array(MAKS * 4).fill(0);
+      jamMirip(i).forEach(j => n[Math.floor(wvht[j] / .25)]++);
+      const maks = Math.max(...n);
+      n.forEach((c, k) => {
+        if (!c) return;
+        const h = Math.max(2, c / maks * (dasar - 62));
+        isi.push(svg("rect", { x: px(k * .25) + .75, y: dasar - h, width: Math.max(1, px(.25) - px(0) - 1.5), height: h, fill: "#8fb9de" }));
+      });
+    }
+    for (let v = 0; v <= MAKS; v++) isi.push(svg("text", { x: px(v), y: H - 10, "text-anchor": v === 0 ? "start" : v === MAKS ? "end" : "middle", class: "t-sumbu" }, v === MAKS ? "9 m" : v));
+    isi.push(svg("path", { d: `M${tepi} ${dasar}H${W - tepi}`, stroke: WARNA.redup, "stroke-width": 1.5 }));
+    const penanda = (v, teks, warna, y) => {
+      const x = px(v), kiri = x > W - 160;
+      isi.push(svg("path", { d: `M${x} ${y + 4}V${dasar}`, stroke: warna, "stroke-width": 4 }),
+        svg("text", { x: x + (kiri ? -9 : 9), y: y + 17, "text-anchor": kiri ? "end" : "start", class: "t-penanda" }, teks));
+    };
+    penanda(+input.value, "Tebakan " + angka(+input.value, 1) + " m", WARNA.tinta, 0);
+    if (tahap !== "tebak") penanda(wvht[i], "Sebenarnya " + angka(wvht[i], 2) + " m", WARNA.gelombang, 26);
+    sebaran.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    sebaran.replaceChildren(...isi);
+  }
+  const gambar = () => { gambarLaut(); gambarSebaran(); };
+
+  // ---------- Alur permainan ----------
+  function tampilkanSoal() {
+    const i = soal[ke];
+    tahap = "tebak"; input.disabled = false; input.value = 3; lihat.hidden = true;
+    tombol.textContent = "Kunci tebakan";
+    el("tebak-ke").textContent = `Soal ${ke + 1} dari ${JUMLAH}`;
+    el("tebak-soal").textContent = `Bulan ${BULAN_PENUH[bulanKe[i]]}, angin ${angka(wspd[i], 1)} m/s dari ${namaArah(wdir[i])}. Setinggi apa gelombangnya?`;
+    el("tebak-hasil").textContent = "Tarik ombaknya naik atau turun, atau geser pengaturnya, lalu kunci tebakan.";
+    gambar();
+  }
+  function buka() {
+    const i = soal[ke], selisih = Math.abs(+input.value - wvht[i]), mirip = jamMirip(i).map(j => wvht[j]);
+    tahap = "terbuka"; input.disabled = true; lihat.hidden = false;
+    galat.push(selisih); galatRata.push(Math.abs(RATA - wvht[i]));
+    el("tebak-hasil").textContent = (selisih < .25 ? "Hampir tepat! " : `Meleset ${angka(selisih, 1)} m. `)
+      + `Saat anginnya sekitar ${angka(wspd[i], 1)} m/s, gelombang di sini pernah setinggi ${angka(Math.min(...mirip), 1)} sampai ${angka(Math.max(...mirip), 1)} m, seperti terlihat pada batang biru. `
+      + (dpd[i] >= 12 ? `Periode gelombang ini ${angka(dpd[i], 1)} detik, tanda swell dari jauh.` : `Periodenya ${angka(dpd[i], 1)} detik, lebih dekat ke gelombang bentukan angin setempat.`);
+    tombol.textContent = ke + 1 < JUMLAH ? "Soal berikutnya" : "Lihat hasil akhir";
+    gambar();
+  }
+  function selesai() {
+    const a = rata(galat), b = rata(galatRata);
+    tahap = "selesai"; lihat.hidden = true;
+    el("tebak-ke").textContent = "Selesai";
+    el("tebak-soal").textContent = `Tebakan Anda rata-rata meleset ${angka(a, 2)} m`;
+    el("tebak-hasil").textContent = `Kalau selalu menebak rata-rata ${angka(RATA, 2)} m tanpa melihat anginnya, melesetnya ${angka(b, 2)} m. `
+      + (a < b ? "Tebakan Anda lebih baik dari itu." : "Artinya, kecepatan angin saja memang petunjuk yang lemah.")
+      + " Soalnya diacak, tetapi sengaja mencakup laut tenang sampai gelombang tinggi.";
+    tombol.textContent = "Main lagi";
+  }
+  tombol.addEventListener("click", () => {
+    if (tahap === "tebak") buka();
+    else if (tahap === "selesai") { acakSoal(); tampilkanSoal(); }
+    else if (ke + 1 < JUMLAH) { ke++; tampilkanSoal(); }
+    else selesai();
+  });
+  input.addEventListener("input", gambar);
+  lihat.addEventListener("click", () => { pilih.ubah(soal[ke]); keLaut(); });
+
+  // Tarik langsung di gambar: puncak gelombang mengikuti kursor atau jari
+  let tarik = false;
+  function ikuti(e) {
+    const r = papan.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * T;
+    input.value = Math.max(+input.min, Math.min(+input.max, (AIR - y) * 2 / PX));
+    gambar();
+  }
+  papan.addEventListener("pointerdown", e => {
+    if (tahap !== "tebak") return;
+    tarik = true; papan.setPointerCapture(e.pointerId); ikuti(e);
+  });
+  papan.addEventListener("pointermove", e => { if (tarik) ikuti(e); });
+  ["pointerup", "pointercancel"].forEach(n => papan.addEventListener(n, () => { tarik = false; }));
+  addEventListener("resize", gambarSebaran);
+
+  acakSoal(); tampilkanSoal();
+})();

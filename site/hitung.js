@@ -1,0 +1,159 @@
+// Data dan perhitungan. Aturannya sama dengan notebook Final_Project_NDBC_51101.ipynb.
+"use strict";
+
+const JAM = 3600e3, HARI = 24 * JAM;
+const MULAI = Date.parse(BUOY.mulai), N = BUOY.jumlah;
+const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const BULAN_PENUH = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+// Bilangan bulat di data.js dikembalikan ke satuan aslinya
+const skala = (arr, kali) => arr.map(v => (v === null ? null : v / kali));
+const wvht = skala(BUOY.wvht, 100);   // tinggi gelombang signifikan (m)
+const wspd = skala(BUOY.wspd, 100);   // kecepatan angin (m/s)
+const dpd = skala(BUOY.dpd, 100);     // periode dominan (detik)
+const { mwd, wdir } = BUOY;           // arah datang gelombang dan angin (derajat dari utara)
+
+const waktu = Array.from({ length: N }, (_, i) => new Date(MULAI + i * JAM));
+const iso = waktu.map(t => t.toISOString().slice(0, 16));
+const bulanKe = waktu.map(t => t.getUTCMonth());          // 0 = Januari
+const indeksJam = teks => Math.round((Date.parse(teks + "Z") - MULAI) / JAM);
+
+// ---------- Format Indonesia ----------
+const angka = (v, d = 1) => v.toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+const tanggal = (t, penuh = false) => `${t.getUTCDate()} ${(penuh ? BULAN_PENUH : BULAN)[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
+const pukul = t => String(t.getUTCHours()).padStart(2, "0") + ".00 UTC";
+
+// ---------- Statistik dasar ----------
+const rata = arr => {
+  let n = 0, s = 0;
+  for (const v of arr) if (v !== null) { s += v; n++; }
+  return n ? s / n : null;
+};
+const simpanganBaku = arr => {
+  const a = arr.filter(v => v !== null), m = rata(a);
+  return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1));
+};
+function korelasi(idx) {                                   // Pearson r antara angin dan gelombang
+  let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (const i of idx) {
+    const x = wspd[i], y = wvht[i];
+    n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+  }
+  return (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy));
+}
+
+// Jam yang punya gelombang, angin, dan periode sekaligus
+const lengkap = [];
+for (let i = 0; i < N; i++) if (wvht[i] !== null && wspd[i] !== null && dpd[i] !== null) lengkap.push(i);
+
+function ringkasBulan(daftarBulan) {
+  const idx = daftarBulan ? lengkap.filter(i => daftarBulan.includes(bulanKe[i])) : lengkap;
+  return { idx, r: korelasi(idx), swell: 100 * idx.filter(i => dpd[i] >= 12).length / idx.length };
+}
+
+// ---------- Rata-rata harian (minimal 18 dari 24 jam terisi) ----------
+function harianDari(arr) {
+  const hasil = [];
+  for (let i = 0; i < N; i += 24) {
+    const hari = arr.slice(i, i + 24).filter(v => v !== null);
+    hasil.push(hari.length >= 18 ? rata(hari) : null);
+  }
+  return hasil;
+}
+const harianWvht = harianDari(wvht), harianWspd = harianDari(wspd), harianDpd = harianDari(dpd);
+const tanggalHarian = harianWvht.map((_, d) => iso[d * 24].slice(0, 10));
+
+// Moving average w hari ke belakang: minimal 70% window terisi, w-1 hari pertama dibiarkan kosong
+function movingAverage(seri, w) {
+  const minimal = Math.ceil(0.7 * w);
+  let s = 0, n = 0;
+  return seri.map((v, i) => {
+    if (v !== null) { s += v; n++; }
+    const lama = i >= w ? seri[i - w] : null;
+    if (lama !== null) { s -= lama; n--; }
+    return i < w - 1 || n < minimal ? null : s / n;
+  });
+}
+
+// ---------- Rata-rata bulanan dan model tren ----------
+const bulanan = [];
+for (let y = 2020; y < 2025; y++) for (let m = 0; m < 12; m++) {
+  const a = (Date.UTC(y, m, 1) - MULAI) / JAM, b = (Date.UTC(y, m + 1, 1) - MULAI) / JAM;
+  bulanan.push({ t: new Date(Date.UTC(y, m, 15)), wvht: rata(wvht.slice(a, b)), wspd: rata(wspd.slice(a, b)) });
+}
+const polinom = (koef, x) => koef.reduce((s, k) => s * x + k, 0);
+const MODEL = {
+  linear: x => polinom(BUOY.model.linear.koef, x),
+  polinomial: x => polinom(BUOY.model.polinomial.koef, x),
+  musiman: x => {
+    const [a, b, c, d] = BUOY.model.musiman.koef;
+    return a + b * x + c * Math.cos(2 * Math.PI * x) + d * Math.sin(2 * Math.PI * x);
+  },
+};
+
+// ---------- Kejadian gelombang >= 4 m; jeda lebih dari 48 jam = kejadian baru ----------
+const kejadian = [];
+{
+  let grup = [];
+  const tutup = () => {
+    if (!grup.length) return;
+    const p = grup.reduce((a, b) => (wvht[b] > wvht[a] ? b : a));
+    kejadian.push({ i: p, tinggi: wvht[p], lama: grup.length, angin12: rata(wspd.slice(Math.max(0, p - 12), p + 1)), periode: dpd[p] });
+    grup = [];
+  };
+  for (let i = 0; i < N; i++) {
+    if (wvht[i] === null || wvht[i] < 4) continue;
+    if (grup.length && i - grup[grup.length - 1] > 48) tutup();
+    grup.push(i);
+  }
+  tutup();
+}
+
+// ---------- Momen pilihan ----------
+const cariEkstrem = (arr, lebih) => arr.reduce((a, v, i) => (v !== null && (a < 0 || lebih(v, arr[a])) ? i : a), -1);
+const MOMEN = {
+  rekor: cariEkstrem(wvht, (a, b) => a > b),
+  douglas: indeksJam("2020-07-27T22:00"),
+  angin: cariEkstrem(wspd, (a, b) => a > b),
+  tenang: cariEkstrem(wvht, (a, b) => a < b),
+};
+
+const ARAH = ["utara", "timur laut", "timur", "tenggara", "selatan", "barat daya", "barat", "barat laut"];
+const sektorArah = d => Math.round(d / 45) % 8;          // 0 = utara, lalu searah jarum jam tiap 45 derajat
+const namaArah = d => ARAH[sektorArah(d)];
+
+// ---------- Jam yang sedang dilihat, dipakai bersama oleh ilustrasi dan semua grafik ----------
+const pendengar = [];
+const pilih = {
+  i: MOMEN.rekor,
+  ubah(i) { this.i = Math.max(0, Math.min(N - 1, i)); pendengar.forEach(f => f(this.i)); },
+  saatBerubah(f) { pendengar.push(f); },
+};
+
+// ---------- Bantuan tampilan yang dipakai semua bagian ----------
+const WARNA = { gelombang: "#257de0", angin: "#f47230", periode: "#00866c", buoy: "#ffc21a", tinta: "#0c2233", tinta2: "#456074", redup: "#b4c8d5" };
+const el = id => document.getElementById(id);
+const awalBesar = teks => teks[0].toUpperCase() + teks.slice(1);
+const keLaut = () => document.querySelector(".kepala").scrollIntoView();
+function svg(jenis, atribut = {}, teks) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", jenis);
+  for (const [k, v] of Object.entries(atribut)) e.setAttribute(k, v);
+  if (teks !== undefined) e.textContent = teks;
+  return e;
+}
+// Kotak keterangan kecil di dekat kursor atau jari
+const petik = {
+  tampil(e, baris) {
+    const k = el("petik");
+    k.replaceChildren(...baris.filter(Boolean).map((t, n) => {
+      const p = document.createElement(n ? "span" : "strong");
+      p.textContent = t;
+      return p;
+    }));
+    k.hidden = false;
+    const { width, height } = k.getBoundingClientRect(), atas = e.clientY - height - 14;
+    k.style.left = Math.max(8, Math.min(innerWidth - width - 8, e.clientX + 14)) + "px";
+    k.style.top = (atas < 8 ? e.clientY + 22 : atas) + "px";
+  },
+  tutup() { el("petik").hidden = true; },
+};
