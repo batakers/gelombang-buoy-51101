@@ -130,8 +130,28 @@ const pilih = {
   saatBerubah(f) { pendengar.push(f); },
 };
 
+// ---------- Gerakan: satu tombol untuk semua animasi, dan mati sejak awal bila diminta perangkat ----------
+const gerak = {
+  jalan: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  pendengar: [],
+  saatBerubah(f) { this.pendengar.push(f); },
+  atur(jalan) {
+    this.jalan = jalan;
+    document.querySelectorAll("[data-gerak]").forEach(b => { const kata = jalan ? "Hentikan" : "Jalankan"; b.firstElementChild.textContent = kata; b.setAttribute("aria-label", kata + " gerakan"); });      // di HP hanya kata pertamanya yang tampil
+    this.pendengar.forEach(f => f());
+  },
+};
+document.querySelectorAll("[data-gerak]").forEach(b => b.addEventListener("click", () => gerak.atur(!gerak.jalan)));
+if (!gerak.jalan) gerak.atur(false);
+
 // ---------- Bantuan tampilan yang dipakai semua bagian ----------
-const WARNA = { gelombang: "#257de0", angin: "#f47230", periode: "#00866c", buoy: "#ffc21a", tinta: "#0c2233", tinta2: "#456074", redup: "#b4c8d5" };
+// Satu palet untuk semua visual: garis terang di atas laut malam. Putih = swell, kuning = buoy dan jam yang sedang dilihat.
+const WARNA = {
+  malam: "#061a2b", panel: "#123049", garis: "#1c3a51", redup: "#3f6079", tepi: "#6f90a8", tinta: "#f2f7fb", tinta2: "#b9cfdf",
+  gelombang: "#519ced", angin: "#e0733a", periode: "#2fa58f", swell: "#ffffff", buoy: "#ffc21a",
+};
+// Garis di belakang kedua penggeser waktu: makin terang, makin tinggi gelombangnya (meter)
+const JENJANG_TINGGI = [{ sampai: 2.5, warna: "#2f6cae" }, { sampai: 4, warna: "#6fb0f2" }, { sampai: Infinity, warna: "#f2f9ff" }];
 const el = id => document.getElementById(id);
 const awalBesar = teks => teks[0].toUpperCase() + teks.slice(1);
 const keLaut = () => document.querySelector(".kepala").scrollIntoView();
@@ -157,3 +177,10 @@ const petik = {
   },
   tutup() { el("petik").hidden = true; },
 };
+// Menjalankan f saat kursor meninggalkan elemen. Di layar sentuh, "meninggalkan" terjadi begitu jari diangkat,
+// jadi f ditunda sampai ketukan berikutnya atau sampai halaman digulir. Tanpa ini keterangan langsung hilang.
+let tertunda = null;
+const saatPergi = (elemen, f) => elemen.addEventListener("pointerleave", e => { if (e.pointerType === "touch") tertunda = f; else f(); });
+const jalankanTertunda = () => { const f = tertunda; tertunda = null; f?.(); };
+addEventListener("pointerdown", jalankanTertunda, true);
+addEventListener("scroll", jalankanTertunda, { passive: true });

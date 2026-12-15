@@ -7,16 +7,19 @@
   const jari = persen => Math.sqrt(persen / MAKS) * R;
   const HURUF = [["U", 0], ["T", 90], ["S", 180], ["B", 270]];
   const geser = el("arah-bulan"), tombolPutar = el("arah-putar"), tombolSemua = el("arah-semua");
-  const gerakMinim = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Titik pada arah d (derajat dari utara, searah jarum jam) sejauh r dari pusat
   const xy = (d, r) => [Math.sin(d * Math.PI / 180) * r, -Math.cos(d * Math.PI / 180) * r];
   const titik = (d, r) => xy(d, r).map(v => v.toFixed(2)).join(" ");
-  const kelopak = (d, r0, r1) => `M${titik(d - 19, r0)}L${titik(d - 19, r1)}A${r1} ${r1} 0 0 1 ${titik(d + 19, r1)}L${titik(d + 19, r0)}A${r0} ${r0} 0 0 0 ${titik(d - 19, r0)}Z`;
+  // Satu kelopak = kipas garis tipis selebar 38 derajat, dengan titik di ujungnya seperti garis harian di poster.
+  // Makin dekat ke pusat makin sedikit garisnya, supaya tidak menggumpal.
+  const PUSAT = 5, KIPAS = Array.from({ length: 13 }, (_, k) => ({ a: -19 + k * 38 / 12, mulai: k % 4 === 0 ? PUSAT : k % 2 === 0 ? 14 : 28 }));
+  const garis = (d, r0, r1) => KIPAS.map(({ a, mulai }) => { const m = Math.max(r0, mulai); return r1 - m < .3 ? "" : `M${titik(d + a, m)}L${titik(d + a, r1)}`; }).join("");
+  const ujung = (d, r) => KIPAS.map(({ a, mulai }) => (r - mulai < .3 ? "" : `M${titik(d + a, r)}h.01`)).join("");
 
   const MAWAR = [
-    { wadah: el("mawar-gelombang"), arah: mwd, nilai: wvht, besar: i => dpd[i] >= 12, warna: ["#84b9f3", "#1757ac"], satuan: "m", nama: "gelombang", desimal: 2 },
-    { wadah: el("mawar-angin"), arah: wdir, nilai: wspd, besar: i => wspd[i] >= 8, warna: ["#f9b48c", "#c9500f"], satuan: "m/s", nama: "angin", desimal: 1 },
+    { wadah: el("mawar-gelombang"), arah: mwd, nilai: wvht, besar: i => dpd[i] >= 12, warna: [WARNA.gelombang, WARNA.swell], satuan: "m", nama: "gelombang", desimal: 2 },
+    { wadah: el("mawar-angin"), arah: wdir, nilai: wspd, besar: i => wspd[i] >= 8, warna: [WARNA.angin, "#ffe3d3"], satuan: "m/s", nama: "angin", desimal: 1 },
   ];
 
   // Jumlah jam tiap arah untuk setiap bulan (0-11) dan sepanjang tahun (12)
@@ -41,8 +44,9 @@
     const PERSEN = [5, 20, 40, 80], cincin = PERSEN.map(p => svg("circle", { r: jari(p), class: "cincin" }));
     const skala = PERSEN.map(p => svg("text", { x: xy(157.5, jari(p))[0], y: xy(157.5, jari(p))[1], class: "t-cincin" }, p + "%"));
     const huruf = HURUF.map(([h, d]) => svg("text", { x: xy(d, R + 15)[0], y: xy(d, R + 15)[1], class: "t-arah" }, h));
-    m.kelopak = ARAH.map(() => m.warna.map(fill => svg("path", { fill })));
-    m.penanda = svg("circle", { r: 6, fill: WARNA.buoy, stroke: WARNA.tinta, "stroke-width": 1.5 });
+    // Tiap kelopak: garis lapis dalam, garis lapis luar, dan titik ujung
+    m.kelopak = ARAH.map(() => [...m.warna.map(stroke => svg("path", { stroke, "stroke-width": .8, fill: "none" })), svg("path", { "stroke-width": 2.7, "stroke-linecap": "round", fill: "none" })]);
+    m.penanda = svg("circle", { r: 6, fill: WARNA.buoy, stroke: WARNA.malam, "stroke-width": 1.5 });
     const redupkan = s => m.kelopak.forEach((k, j) => k.forEach(p => p.classList.toggle("redup", s !== null && j !== s)));
     const sasaran = ARAH.map((nama, s) => {                 // bidang sentuh selebar satu arah penuh, lebih besar dari kelopaknya
       const p = svg("path", { d: `M0 0L${titik(s * 45 - 22.5, R)}A${R} ${R} 0 0 1 ${titik(s * 45 + 22.5, R)}Z`, fill: "transparent" });
@@ -53,7 +57,7 @@
         redupkan(s);
       };
       p.addEventListener("pointermove", buka); p.addEventListener("pointerdown", buka);
-      p.addEventListener("pointerleave", () => { petik.tutup(); redupkan(null); });
+      saatPergi(p, () => { petik.tutup(); redupkan(null); });
       return p;
     });
     m.wadah.append(...cincin, ...m.kelopak.flat(), ...skala, ...huruf, m.penanda, ...sasaran);
@@ -62,9 +66,11 @@
   // ---------- Berpindah bulan dengan animasi ----------
   function gambar() {
     for (const m of MAWAR) m.tampil.forEach(([a, b], s) => {
-      const r1 = jari(a), r2 = jari(a + b);
-      m.kelopak[s][0].setAttribute("d", kelopak(s * 45, 0, r1));
-      m.kelopak[s][1].setAttribute("d", kelopak(s * 45, r1, r2));
+      const r1 = Math.max(PUSAT, jari(a)), r2 = Math.max(PUSAT, jari(a + b)), [dalam, luar, titikUjung] = m.kelopak[s];
+      dalam.setAttribute("d", garis(s * 45, PUSAT, r1));
+      luar.setAttribute("d", garis(s * 45, r1, r2));
+      titikUjung.setAttribute("d", ujung(s * 45, r2));
+      titikUjung.setAttribute("stroke", m.warna[r2 - r1 > 1 ? 1 : 0]);
     });
   }
   let bingkai = 0, pasti = 0;
@@ -75,7 +81,7 @@
       gambar();
     };
     cancelAnimationFrame(bingkai); clearTimeout(pasti);
-    if (gerakMinim) return pasang(1);
+    if (!gerak.jalan) return pasang(1);
     const mulai = performance.now(), langkah = t => {
       const p = Math.min(1, Math.max(0, (t - mulai) / 450));
       pasang(1 - (1 - p) ** 3);
@@ -113,6 +119,7 @@
     ke(0); tombolPutar.textContent = "Berhenti";
     pemutar = setInterval(() => { if (kini >= 11) berhenti(); else ke(kini + 1); }, 1100);
   });
+  gerak.saatBerubah(() => { if (!gerak.jalan) berhenti(); });
   geser.addEventListener("input", () => { berhenti(); ke(+geser.value - 1); });
   tombolSemua.addEventListener("click", () => { berhenti(); ke(SETAHUN); });
 

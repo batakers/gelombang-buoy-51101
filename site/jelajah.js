@@ -58,14 +58,19 @@
     requestAnimationFrame(segarkan); setTimeout(segarkan, 150);
   }
 
-  // ---------- Menggambar satu grafik: abu-abu = semua jam, berwarna = jam yang cocok ----------
-  const T = 168, DASAR = T - 26, ATAS = 8, TEPI = 8;
+  // ---------- Menggambar satu grafik: garis undak = semua jam, garis bertitik = jam yang cocok ----------
+  const T = 188, DASAR = T - 26, ATAS = 10, TEPI = 8;
   function gambar(D) {
     const L = D.svg.clientWidth || 320, lb = (L - 2 * TEPI) / D.n, px = k => TEPI + k * lb;
     D.lb = lb; D.px = px;
     const a = D.semua.map(v => v / J), b = D.hitung.map(v => (cocok ? v / cocok : 0)), maks = Math.max(...a, ...b), y = v => v / maks * (DASAR - ATAS);
-    const isi = a.map((v, k) => svg("rect", { x: px(k) + .75, y: DASAR - y(v), width: Math.max(1, lb - 1.5), height: y(v), fill: "#cbd8e1" }));
-    b.forEach((v, k) => { if (v) isi.push(svg("rect", { x: px(k) + lb * .2, y: DASAR - Math.max(1.5, y(v)), width: Math.max(1, lb * .6), height: Math.max(1.5, y(v)), fill: D.warna })); });
+    const isi = [svg("path", { d: `M${TEPI} ${DASAR}` + a.map((v, k) => `V${(DASAR - y(v)).toFixed(1)}H${px(k + 1).toFixed(1)}`).join("") + `V${DASAR}`, fill: "#0d2a41", stroke: WARNA.tepi, "stroke-width": 1.2 })];
+    const jari = Math.min(5, Math.max(2, lb * .28));
+    b.forEach((v, k) => {
+      if (!v) return;
+      const x = px(k + .5), atas = DASAR - Math.max(1.5, y(v));
+      isi.push(svg("path", { d: `M${x} ${DASAR}V${atas}`, stroke: D.warna, "stroke-width": 1.6 }), svg("circle", { cx: x, cy: atas, r: jari, fill: D.warna }));
+    });
     isi.push(svg("path", { d: `M${TEPI} ${DASAR}H${L - TEPI}`, stroke: WARNA.redup, "stroke-width": 1.5 }));
     if (D.label) {
       D.label.forEach((h, k) => isi.push(svg("text", { x: px(k) + lb / 2, y: T - 6, "text-anchor": "middle", class: "t-sumbu" + (D.dipilih.has(k) ? " kuat" : "") }, lb < 30 && D.id === "bulan" ? h[0] : h)));
@@ -74,15 +79,15 @@
       D.tanda.forEach(v => isi.push(svg("text", { x: px((v - D.min) / D.lebar), y: T - 6, "text-anchor": v === D.min ? "start" : v === D.maks ? "end" : "middle", class: "t-sumbu" }, v)));
       if (D.rentang) {
         const [x0, x1] = D.rentang.map(px);
-        isi.push(svg("rect", { x: x0, y: 0, width: x1 - x0, height: DASAR, fill: WARNA.tinta, "fill-opacity": .07 }));
-        for (const x of [x0, x1]) isi.push(svg("path", { d: `M${x} 0V${DASAR}`, stroke: WARNA.tinta, "stroke-width": 2 }), svg("rect", { x: x - 5, y: DASAR / 2 - 15, width: 10, height: 30, rx: 3, fill: WARNA.tinta }));
+        isi.push(svg("rect", { x: x0, y: 0, width: x1 - x0, height: DASAR, fill: WARNA.tinta, "fill-opacity": .08 }));
+        for (const x of [x0, x1]) isi.push(svg("path", { d: `M${x} 0V${DASAR}`, stroke: WARNA.tinta, "stroke-width": 1.5 }), svg("circle", { cx: x, cy: DASAR / 2, r: 7.5, fill: WARNA.tinta }));
       }
     }
     D.svg.setAttribute("viewBox", `0 0 ${L} ${T}`);
     D.svg.replaceChildren(...isi);
     D.hapus.hidden = !aktif(D);
     D.teks.textContent = D.label ? [...D.dipilih].sort((p, q) => p - q).map(k => D.label[k]).join(", ")
-      : D.rentang ? `${angka(batas(D, D.rentang[0]), D.d)} sampai ${angka(batas(D, D.rentang[1]), D.d)} ${D.satuan}` : "";
+      : D.rentang ? `${angka(batas(D, D.rentang[0]), D.d)} sampai ${angka(batas(D, D.rentang[1]), D.d)}\u00a0${D.satuan}` : "";
   }
 
   // ---------- Kendali: mouse, sentuhan, dan keyboard ----------
@@ -139,7 +144,9 @@
       perbarui();
     });
     D.svg.addEventListener("pointerup", e => {              // klik biasa di luar rentang = hapus saringan
-      if (mode === "baru" && Math.abs(posisi(D, e) - mulaiX) < 4 && D.rentang) { D.rentang = null; perbarui(); }
+      const diam = Math.abs(posisi(D, e) - mulaiX) < 4;
+      if (mode === "baru" && diam && D.rentang) { D.rentang = null; perbarui(); }
+      else if (diam && e.pointerType === "touch") keterangan(D, e);
       mode = null;
     });
     D.svg.addEventListener("pointercancel", () => { mode = null; });
@@ -161,9 +168,9 @@
     D.hapus.type = "button"; D.hapus.textContent = "Hapus"; D.hapus.setAttribute("aria-label", "Hapus saringan " + D.judul.toLowerCase());
     D.hapus.addEventListener("click", () => { D.rentang = null; D.dipilih.clear(); perbarui(); D.svg.focus({ preventScroll: true }); });
     D.svg = svg("svg", { tabindex: 0, role: "group", class: D.label ? "pilih" : "seret", "aria-label": D.judul + (D.label
-      ? ". Klik batang untuk memilih. Dengan keyboard: panah kiri dan kanan berpindah, spasi memilih."
+      ? ". Klik salah satu untuk memilih. Dengan keyboard: panah kiri dan kanan berpindah, spasi memilih."
       : ". Seret untuk memilih rentang. Dengan keyboard: panah menggeser rentang, Shift dan panah mengubah lebarnya, Escape menghapus.") });
-    D.svg.addEventListener("pointerleave", () => petik.tutup());
+    saatPergi(D.svg, () => petik.tutup());
     (D.label ? kendaliPilihan : kendaliRentang)(D);
     kepala.append(judul, D.teks, D.hapus); kotak.append(kepala, D.svg);
     el(D.label ? "saring-pilihan" : "saring-rentang").append(kotak);
@@ -177,7 +184,7 @@
   const KOLOM = harianWvht.map((_, d) => kolomTanggal(waktu[d * 24].getUTCMonth(), waktu[d * 24].getUTCDate()));
   const adaData = new Uint8Array(N / 24);
   baris.forEach(i => { adaData[Math.floor(i / 24)] = 1; });
-  const warnaHari = n => (n === 0 ? "#e1e9ee" : n <= 6 ? "#84b9f3" : n <= 15 ? "#257de0" : "#0e3d7e");
+  const warnaHari = n => (n === 0 ? "#173550" : n <= 6 ? "#2f6cae" : n <= 15 ? "#6fb0f2" : "#e0effd");        // makin terang, makin banyak jam cocok
   let hariSorot = -1;
   function gambarKalender() {
     const L = kal.clientWidth, H = KEPALA + 5 * TB, dpr = Math.min(devicePixelRatio || 1, 2), lb = (L - KIRI) / 366;
@@ -209,7 +216,7 @@
     if (d < 0) return petik.tutup();
     petik.tampil(e, [tanggal(waktu[d * 24], true), adaData[d] ? `${hariCocok[d]} jam cocok` : "Tidak ada data", harianWvht[d] === null ? "" : `Rata-rata gelombang ${angka(harianWvht[d], 2)} m`]);
   });
-  kal.addEventListener("pointerleave", () => { hariSorot = -1; petik.tutup(); gambarKalender(); });
+  saatPergi(kal, () => { hariSorot = -1; petik.tutup(); gambarKalender(); });
   kal.addEventListener("click", e => {
     const d = hariDi(e);
     if (d >= 0 && adaData[d]) { petik.tutup(); pilih.ubah(jamPuncak(d)); keLaut(); }

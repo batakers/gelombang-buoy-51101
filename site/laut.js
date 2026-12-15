@@ -1,16 +1,40 @@
-// Ilustrasi penampang laut dan garis waktu di bagian atas halaman.
+// Ilustrasi laut dan garis waktu di bagian atas halaman.
+// Digambar dengan bahasa yang sama seperti lanskap dan peta badai: garis bercahaya di atas laut malam.
 "use strict";
 
 (() => {
   const kanvas = el("laut"), g = kanvas.getContext("2d");
   const siluet = el("siluet"), geser = el("geser"), inputTanggal = el("tanggal"), tombolPutar = el("putar");
-  const gerakMinim = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const WARNA = { langit: "#cfe4f1", belakang: "#7fb4e4", atas: "#257de0", dalam: "#0b3a6e", buoy: "#ffc21a", tinta: "#0c2233" };
 
-  // Nilai yang sedang digambar; bergerak halus menuju data jam terpilih
-  const kini = { tinggi: 0, periode: 10, angin: 0 };
-  const tuju = { tinggi: 0, periode: 10, angin: 0, arahOmbak: 1, arahAngin: -1, ada: true };
+  // Nilai yang sedang digambar; bergerak halus menuju data jam terpilih. "dari" = arah datang dalam derajat dari utara
+  const kini = { tinggi: 0, periode: 10, angin: 0, dariOmbak: 0, dariAngin: 0 };
+  const tuju = { tinggi: 0, periode: 10, angin: 0, dariOmbak: 0, dariAngin: 0, arahOmbak: 1, arahAngin: -1, ada: true };
   let fase = Math.PI / 2, lebar = 0, tinggiPx = 0, sebelum = 0;
+
+  // Tiga tampilan: 3d, naik (dari atas buoy), dan samping (penampang, juga cadangan bila WebGL tidak tersedia)
+  const wadah = el("laut-wadah"), laut3D = buatLaut3D(el("laut-3d"), el("laut-tanda"));
+  let tampilan = laut3D ? "3d" : "samping";
+  const KETERANGAN = {
+    "3d": "Seret lautnya untuk memutar. Gelombang dan angin bergerak sesuai tinggi, periode, dan arah pada jam itu; huruf U, T, S, B menunjukkan mata angin. Skala tegaknya sesuai meteran, jarak mendatarnya dipadatkan menjadi seperenam. Riak kecil dan lengkung puncaknya hanya ilustrasi.",
+    naik: "Pandangan orang setinggi 1,7 m di atas buoy, dimulai ke arah datangnya gelombang. Seret untuk menoleh. Jarak mendatarnya dipadatkan menjadi seperenam, jadi lerengnya tampak lebih curam daripada aslinya.",
+    samping: "Ilustrasi memakai satu gelombang rata dengan tinggi, periode, dan arah dari data jam itu. Skala tegaknya sesuai meteran, jarak mendatarnya dipadatkan. Pandangan ke utara: kiri barat, kanan timur. Orang di atas buoy setinggi 1,7 m.",
+  };
+  function aturTampilan(nama) {
+    tampilan = nama;
+    el("laut-3d").hidden = el("laut-tanda").hidden = nama === "samping"; kanvas.hidden = nama !== "samping";
+    wadah.classList.toggle("putar", nama !== "samping"); wadah.tabIndex = nama === "samping" ? -1 : 0;
+    laut3D?.atur(nama === "naik");
+    if (nama === "naik") laut3D.hadapi(kini.dariOmbak);
+    el("laut-tampilan").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tampilan === nama));
+    el("laut-ket").textContent = KETERANGAN[nama]; ukur();
+  }
+  el("laut-tampilan").addEventListener("click", e => { if (e.target.dataset.tampilan) aturTampilan(e.target.dataset.tampilan); });
+  if (laut3D) {
+    tiga.kendali(wadah, { putar: (dx, dy) => { if (tampilan !== "samping") { laut3D.putar(dx, dy); if (!gerak.jalan) gambar(); } } });
+    // Bila kartu grafis terputus, tampilan samping menggantikannya sampai pulih
+    laut3D.saatRusak = () => { aturTampilan("samping"); el("laut-tampilan").hidden = true; };
+    laut3D.saatPulih = () => { el("laut-tampilan").hidden = false; aturTampilan("3d"); };
+  } else el("laut-tampilan").hidden = true;
 
   function ukur() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -18,72 +42,120 @@
       k.width = k.clientWidth * dpr; k.height = k.clientHeight * dpr;
       k.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    lebar = kanvas.clientWidth; tinggiPx = kanvas.clientHeight;
+    if (tampilan !== "samping") laut3D.ukur();
+    const lebarLama = lebar; lebar = kanvas.clientWidth; tinggiPx = kanvas.clientHeight;
+    if (lebar !== lebarLama) hembusan = Array.from({ length: lebar < 700 ? 70 : 170 }, () => ({ x: Math.random() * lebar, y: Math.random() * rataAir(), s: .55 + Math.random() * .9 }));
     gambarSiluet(); gambar();
   }
 
-  // ---------- Laut ----------
+  // ---------- Permukaan air ----------
   // Tinggi kanvas = 14 m: ruang di atas cukup untuk tiang buoy di puncak gelombang tertinggi
   const pxPerMeter = () => tinggiPx / 14;
   const rataAir = () => tinggiPx * 0.625;
+  // Panjang gelombang laut dalam L = 1,56 T²; arah mendatar dipadatkan supaya beberapa gelombang muat di layar
+  const panjang = () => Math.max(120, 1.56 * kini.periode ** 2 * 1.5);
 
-  function muka(x, tinggi, geserFase) {
-    // Panjang gelombang laut dalam L = 1,56 T²; arah mendatar dipadatkan supaya beberapa gelombang muat di layar
-    const panjang = Math.max(120, 1.56 * kini.periode ** 2 * 1.5);
+  function naik(x, tinggi, geserFase) {                                  // simpangan air dari permukaan rata-rata, dalam meter
     const riak = kini.angin * 0.012;
-    const s = tuju.arahOmbak;
-    return rataAir() - pxPerMeter() * (
-      tinggi / 2 * Math.sin(2 * Math.PI * x / panjang * s - fase + geserFase)
-      + riak * Math.sin(x / 13 - tuju.arahAngin * fase * 2.6) + riak * 0.6 * Math.sin(x / 7.3 - tuju.arahAngin * fase * 4.1));
+    return tinggi / 2 * Math.sin(2 * Math.PI * x / panjang() * tuju.arahOmbak - fase + geserFase)
+      + riak * Math.sin(x / 13 - tuju.arahAngin * fase * 2.6) + riak * 0.6 * Math.sin(x / 7.3 - tuju.arahAngin * fase * 4.1);
+  }
+  const muka = x => rataAir() - pxPerMeter() * naik(x, kini.tinggi, 0);
+
+  function jalurAir(y) {                                                 // garis mendatar mengikuti fungsi y(x)
+    const p = new Path2D();
+    for (let x = -6; x <= lebar + 6; x += 6) if (x < 0) p.moveTo(x, y(x)); else p.lineTo(x, y(x));
+    return p;
+  }
+  function tutup(y, isi) {
+    const p = jalurAir(y); p.lineTo(lebar + 6, tinggiPx); p.lineTo(-6, tinggiPx); p.closePath();
+    g.fillStyle = isi; g.fill(p);
+  }
+  function gambarAir() {
+    const m = pxPerMeter(), air = rataAir(), a = Math.max(6, kini.tinggi / 2 * m), dasar = { b: air + a, p: air - a };
+    const cahaya = g.createLinearGradient(0, dasar.p, 0, dasar.b);        // puncak terang, lembah gelap, seperti skala warna di peta
+    cahaya.addColorStop(0, "#f2f9ff"); cahaya.addColorStop(.45, "#7db8f4"); cahaya.addColorStop(1, "#2f6cae");
+    g.lineCap = "round";
+    // Empat baris gelombang di belakang, makin jauh makin redup
+    for (let n = 4; n >= 1; n--) {
+      const y = x => air - n * tinggiPx * .03 - m * naik(x * (1 + n * .05) + n * 90, kini.tinggi * (1 - n * .15), n * .9);
+      tutup(y, WARNA.malam);
+      g.globalAlpha = .62 - n * .11; g.strokeStyle = cahaya; g.lineWidth = 1.1; g.stroke(jalurAir(y));
+    }
+    g.globalAlpha = 1;
+    const badan = g.createLinearGradient(0, dasar.p, 0, tinggiPx);
+    badan.addColorStop(0, "#0f3f6f"); badan.addColorStop(1, WARNA.malam);
+    tutup(muka, badan);
+    // Gerak air mengecil makin dalam (faktor e^-kz), jadi garis di bawah makin datar
+    for (let n = 20; n >= 1; n--) {
+      const z = 5 * n ** 1.28, susut = Math.exp(-2 * Math.PI * z / panjang());
+      g.globalAlpha = .62 * Math.exp(-n * .13); g.strokeStyle = "#6fb0f2"; g.lineWidth = 1;
+      g.stroke(jalurAir(x => air + z - m * naik(x, kini.tinggi, 0) * susut));
+    }
+    g.globalAlpha = 1;
+    const gelap = g.createLinearGradient(0, tinggiPx - 60, 0, tinggiPx);  // laut memudar ke latar halaman, tanpa tepi terpotong
+    gelap.addColorStop(0, "rgba(6,26,43,0)"); gelap.addColorStop(1, WARNA.malam);
+    g.fillStyle = gelap; g.fillRect(0, tinggiPx - 60, lebar, 60);
+    g.strokeStyle = cahaya; g.lineWidth = 2.2; g.stroke(jalurAir(muka));
+    if (kini.tinggi >= 4) {                                              // titik putih: gelombang 4 m atau lebih, sama seperti di lanskap
+      g.fillStyle = "#fff"; g.beginPath();
+      for (let x = 4; x < lebar; x += 9) if (naik(x, kini.tinggi, 0) > kini.tinggi * .27) { const y = muka(x); g.moveTo(x + 1.8, y); g.arc(x, y, 1.8, 0, 7); }
+      g.fill();
+    }
   }
 
-  function isiAir(tinggi, geserFase, warna) {
-    g.beginPath(); g.moveTo(0, tinggiPx);
-    for (let x = 0; x <= lebar + 4; x += 4) g.lineTo(x, muka(x, tinggi, geserFase));
-    g.lineTo(lebar + 4, tinggiPx); g.closePath(); g.fillStyle = warna; g.fill();
+  // ---------- Hembusan angin: panjang dan lajunya sebanding dengan kecepatan angin ----------
+  let hembusan = [];
+  function gambarAngin(dt) {
+    const s = tuju.arahAngin, kuat = Math.min(1, kini.angin / 18);
+    const jalan = [new Path2D(), new Path2D(), new Path2D()];
+    hembusan.forEach((h, k) => {
+      h.x += s * kini.angin * 24 * h.s * dt;
+      if (h.x < -80 || h.x > lebar + 80) { h.x = s > 0 ? -70 : lebar + 70; h.y = Math.random() * rataAir(); }
+      const l = kini.angin * 3.1 * h.s, y = h.y + Math.sin(h.x / 90 + k) * 4, j = jalan[k % 3];
+      j.moveTo(h.x, y); j.quadraticCurveTo(h.x - s * l / 2, y + Math.sin(h.x / 70 + k) * 3, h.x - s * l, h.y + Math.sin((h.x - s * l) / 90 + k) * 4);
+    });
+    g.lineCap = "round";
+    jalan.forEach((j, n) => { g.strokeStyle = `rgba(${["224,115,58", "244,150,100", "255,206,176"][n]},${[.5, .6, .7][n] * (.55 + .6 * kuat)})`; g.lineWidth = 1 + n * .35; g.stroke(j); });
   }
 
+  // ---------- Papan duga dan buoy ----------
   function gambarPapanDuga(x) {
-    // Papan duga: angka 0 berada di lembah gelombang, sehingga puncak terbaca sebagai tinggi gelombang
-    const m = pxPerMeter(), nol = rataAir() + kini.tinggi / 2 * m, l = 34;
-    g.fillStyle = "#fff"; g.fillRect(x, nol - 9.5 * m, l, 9.5 * m);
-    g.fillStyle = WARNA.tinta; g.font = `700 ${Math.max(12, m * 0.5)}px "Sofia Sans Extra Condensed", sans-serif`;
-    g.textAlign = "left"; g.textBaseline = "middle";
-    for (let k = 0; k <= 9; k++) {
-      g.fillRect(x, nol - k * m - 1, 12, 2);
-      if (k < 9) g.fillRect(x, nol - (k + 0.5) * m - 0.5, 6, 1);
-      if (k > 0) g.fillText(k === 9 ? "9 m" : k, x + 15, nol - k * m);
-    }
-    if (tuju.ada) {
-      const y = nol - kini.tinggi * m;
-      g.fillStyle = WARNA.buoy; g.fillRect(x - 10, y - 2, l + 20, 4);
-    }
+    // Angka 0 berada di lembah gelombang, sehingga puncak terbaca sebagai tinggi gelombang
+    const m = pxPerMeter(), nol = rataAir() + kini.tinggi / 2 * m;
+    g.strokeStyle = WARNA.tinta; g.fillStyle = WARNA.tinta; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x, nol); g.lineTo(x, nol - 9 * m);
+    for (let k = 0; k <= 9; k++) { g.moveTo(x, nol - k * m); g.lineTo(x + 11, nol - k * m); if (k < 9) { g.moveTo(x, nol - (k + .5) * m); g.lineTo(x + 5, nol - (k + .5) * m); } }
+    g.stroke();
+    g.font = `700 ${Math.max(13, m * 0.5)}px "Sofia Sans Extra Condensed", sans-serif`; g.textAlign = "left"; g.textBaseline = "middle"; g.lineJoin = "round";
+    g.strokeStyle = WARNA.malam; g.lineWidth = 4;
+    for (let k = 1; k <= 9; k++) { const t = k === 9 ? "9 m" : String(k); g.strokeText(t, x + 16, nol - k * m); g.fillText(t, x + 16, nol - k * m); }
+    if (tuju.ada) { g.fillStyle = WARNA.buoy; g.fillRect(x - 12, nol - kini.tinggi * m - 1.5, 46, 3); }
   }
 
   function gambarBuoy(x) {
-    const m = pxPerMeter();
-    const y = muka(x, kini.tinggi, 0) + 0.12 * m;
-    const miring = Math.atan((muka(x + 25, kini.tinggi, 0) - muka(x - 25, kini.tinggi, 0)) / 50) * 0.35;
+    const m = pxPerMeter(), y = muka(x) + 0.12 * m;
+    const miring = Math.atan((muka(x + 25) - muka(x - 25)) / 50) * 0.35;
     g.save(); g.translate(x, y); g.rotate(miring);
     // tiang dan alat ukur angin setinggi 3,8 m
-    g.strokeStyle = WARNA.tinta; g.lineWidth = Math.max(2, m * 0.08); g.lineCap = "round";
+    g.strokeStyle = WARNA.tinta; g.lineWidth = Math.max(1.6, m * 0.06); g.lineCap = "round";
     g.beginPath();
     g.moveTo(-0.55 * m, -0.4 * m); g.lineTo(0, -3.8 * m); g.lineTo(0.55 * m, -0.4 * m);
     g.moveTo(-0.33 * m, -1.75 * m); g.lineTo(0.33 * m, -1.75 * m); g.stroke();
     // panji: mendatar saat angin kencang, terkulai saat tenang; berkibar searah angin
     const kuat = Math.min(1, kini.angin / 12), s = tuju.arahAngin, p = 1.5 * m;
-    const sudut = (1 - kuat) * 1.25 + (gerakMinim ? 0 : Math.sin(fase * 5) * 0.06 * kini.angin / 8);
-    const ux = Math.cos(sudut) * p * s, uy = Math.sin(sudut) * p;
-    g.fillStyle = "#f47230"; g.beginPath();
-    g.moveTo(0, -3.8 * m); g.lineTo(ux, -3.55 * m + uy); g.lineTo(0, -3.25 * m); g.closePath(); g.fill();
+    const sudut = (1 - kuat) * 1.25 + (gerak.jalan ? Math.sin(fase * 5) * 0.06 * kini.angin / 8 : 0);
+    g.fillStyle = WARNA.angin; g.beginPath();
+    g.moveTo(0, -3.8 * m); g.lineTo(Math.cos(sudut) * p * s, -3.55 * m + Math.sin(sudut) * p); g.lineTo(0, -3.25 * m); g.closePath(); g.fill();
     // lambung berdiameter 3 m
     g.fillStyle = WARNA.buoy; g.beginPath();
     g.moveTo(-1.5 * m, -0.45 * m); g.lineTo(1.5 * m, -0.45 * m); g.lineTo(1.15 * m, 0.5 * m); g.lineTo(-1.15 * m, 0.5 * m);
     g.closePath(); g.fill();
-    g.fillStyle = WARNA.tinta; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = WARNA.malam; g.textAlign = "center"; g.textBaseline = "middle";
     g.font = `800 ${m * 0.72}px "Sofia Sans Extra Condensed", sans-serif`; g.fillText("51101", 0, 0.03 * m);
     // orang 1,7 m sebagai pembanding
     const ox = 1.02 * m, kaki = -0.45 * m;
+    g.fillStyle = g.strokeStyle = WARNA.tinta;
     g.beginPath(); g.arc(ox, kaki - 1.55 * m, 0.15 * m, 0, 7); g.fill();
     g.lineWidth = 0.3 * m; g.beginPath(); g.moveTo(ox, kaki - 1.2 * m); g.lineTo(ox, kaki - 0.8 * m); g.stroke();
     g.lineWidth = 0.13 * m; g.beginPath();
@@ -92,16 +164,13 @@
     g.restore();
   }
 
-  function gambar() {
+  function gambar(dt = 0) {
+    if (tampilan !== "samping") return laut3D.gambar(kini, tuju, fase, dt);
     if (!lebar) return;
     g.clearRect(0, 0, lebar, tinggiPx);
-    g.fillStyle = WARNA.langit; g.fillRect(0, 0, lebar, tinggiPx);
-    isiAir(kini.tinggi * 0.7, 1.9, WARNA.belakang);
-    const air = g.createLinearGradient(0, rataAir() - 60, 0, tinggiPx);
-    air.addColorStop(0, WARNA.atas); air.addColorStop(1, WARNA.dalam);
-    isiAir(kini.tinggi, 0, air);
+    gambarAngin(dt); gambarAir();
     gambarBuoy(lebar < 700 ? lebar * 0.62 : lebar * 0.42);
-    gambarPapanDuga(Math.max(26, lebar * 0.04 + 10));
+    gambarPapanDuga(Math.max(28, lebar * 0.04 + 12));
     if (!tuju.ada) {
       g.fillStyle = WARNA.tinta; g.textAlign = "center"; g.font = '600 18px "Sofia Sans", sans-serif';
       g.fillText("Data gelombang pada jam ini hilang", lebar * 0.5, rataAir() - 130);
@@ -109,42 +178,49 @@
   }
 
   let terlihat = true;
-  new IntersectionObserver(([e]) => { terlihat = e.isIntersecting; }).observe(kanvas);
+  new IntersectionObserver(([e]) => { terlihat = e.isIntersecting; }).observe(wadah);
+  const putaranTerpendek = (dari, ke) => ((ke - dari + 540) % 360) - 180;
   function putaran(t) {
+    if (!gerak.jalan) return;
     const lewat = Math.max(0, (t - sebelum) / 1000), dt = Math.min(0.05, lewat); sebelum = t;
     if (terlihat) {
-      const k = 1 - Math.exp(-lewat * 6);                  // memakai waktu nyata, jadi tetap cepat di perangkat lambat
+      const k = 1 - Math.exp(-lewat * 6);                                // memakai waktu nyata, jadi tetap cepat di perangkat lambat
       kini.tinggi += (tuju.tinggi - kini.tinggi) * k;
       kini.periode += (tuju.periode - kini.periode) * k;
       kini.angin += (tuju.angin - kini.angin) * k;
-      fase += dt * 2 * Math.PI / kini.periode;             // gerak sesuai periode aslinya
-      gambar();
+      for (const n of ["dariOmbak", "dariAngin"]) kini[n] = (kini[n] + putaranTerpendek(kini[n], tuju[n]) * k + 360) % 360;
+      fase += dt * 2 * Math.PI / kini.periode;                           // gerak sesuai periode aslinya
+      gambar(dt);
     }
     requestAnimationFrame(putaran);
   }
 
-  // ---------- Garis waktu ----------
+  // ---------- Garis waktu: tiap garis tegak adalah gelombang tertinggi pada rentang selebar 3 piksel ----------
   function gambarSiluet() {
-    const s = siluet.getContext("2d"), L = siluet.clientWidth, T = siluet.clientHeight;
-    s.clearRect(0, 0, L, T); s.beginPath(); s.moveTo(0, T);
-    const maks = new Float32Array(Math.ceil(L));           // gelombang tertinggi di tiap piksel
-    wvht.forEach((v, i) => { const p = Math.floor(i / N * L); if (v !== null && v > maks[p]) maks[p] = v; });
-    maks.forEach((v, p) => s.lineTo(p, T - v / 8.6 * T));
-    s.lineTo(L, T); s.closePath(); s.fillStyle = "#6aabf1"; s.fill();
+    const s = siluet.getContext("2d"), L = siluet.clientWidth, T = siluet.clientHeight, lompat = 3, n = Math.floor(L / lompat);
+    const maks = new Float32Array(n);
+    wvht.forEach((v, i) => { const p = Math.min(n - 1, Math.floor(i / N * n)); if (v !== null && v > maks[p]) maks[p] = v; });
+    s.clearRect(0, 0, L, T); s.lineWidth = 1.5; s.lineCap = "round";
+    JENJANG_TINGGI.forEach((j, n) => {
+      const a = n ? JENJANG_TINGGI[n - 1].sampai : 0;
+      s.strokeStyle = j.warna; s.beginPath();
+      maks.forEach((v, p) => { if (v > a && v <= j.sampai) { const x = p * lompat + 1; s.moveTo(x, T); s.lineTo(x, T - v / 8.8 * T); } });
+      s.stroke();
+    });
   }
 
   // ---------- Kompas ----------
   const titik = (d, r) => [Math.sin(d * Math.PI / 180) * r, -Math.cos(d * Math.PI / 180) * r];
   function panah(d, warna) {
     if (d === null) return "";
-    const [x1, y1] = titik(d, 44), [x2, y2] = titik(d, 12), [ax, ay] = titik(d - 17, 25), [bx, by] = titik(d + 17, 25);
-    return `<path d="M${x1} ${y1}L${x2} ${y2}M${ax} ${ay}L${x2} ${y2}L${bx} ${by}" fill="none" stroke="${warna}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const [x1, y1] = titik(d, 42), [x2, y2] = titik(d, 12), [ax, ay] = titik(d - 17, 24), [bx, by] = titik(d + 17, 24);
+    return `<path d="M${x1} ${y1}L${x2} ${y2}M${ax} ${ay}L${x2} ${y2}L${bx} ${by}" fill="none" stroke="${warna}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
   function gambarKompas(i) {
     const huruf = [["U", 0], ["T", 90], ["S", 180], ["B", 270]].map(([h, d]) => {
-      const [x, y] = titik(d, 53); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="currentColor">${h}</text>`;
+      const [x, y] = titik(d, 52); return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="currentColor">${h}</text>`;
     }).join("");
-    el("kompas").innerHTML = `<circle r="44" fill="#fff" stroke="currentColor" stroke-width="1.5"/>${huruf}${panah(mwd[i], "#257de0")}${panah(wdir[i], "#f47230")}`;
+    el("kompas").innerHTML = `<circle r="42" fill="none" stroke="${WARNA.redup}" stroke-width="1.5"/>${huruf}${panah(mwd[i], WARNA.gelombang)}${panah(wdir[i], WARNA.angin)}`;
   }
 
   // ---------- Perubahan jam ----------
@@ -154,24 +230,24 @@
     tuju.ada = wvht[i] !== null;
     tuju.tinggi = wvht[i] ?? 0; tuju.periode = dpd[i] ?? 10; tuju.angin = wspd[i] ?? 0;
     // datang dari barat (181-359°) berarti bergerak ke kanan
-    if (mwd[i] !== null) tuju.arahOmbak = Math.sin(mwd[i] * Math.PI / 180) > 0 ? -1 : 1;
-    if (wdir[i] !== null) tuju.arahAngin = Math.sin(wdir[i] * Math.PI / 180) > 0 ? -1 : 1;
+    if (mwd[i] !== null) { tuju.arahOmbak = Math.sin(mwd[i] * Math.PI / 180) > 0 ? -1 : 1; tuju.dariOmbak = mwd[i]; }
+    if (wdir[i] !== null) { tuju.arahAngin = Math.sin(wdir[i] * Math.PI / 180) > 0 ? -1 : 1; tuju.dariAngin = wdir[i]; }
 
     el("b-tanggal").textContent = tanggal(t, true); el("b-jam").textContent = "pukul " + pukul(t);
     isi("b-wvht", wvht[i], "m", 2); isi("b-wspd", wspd[i], "m/s", 1); isi("b-dpd", dpd[i], "detik", 1);
     gambarKompas(i);
     el("b-arah").textContent = [mwd[i] !== null && `Gelombang dari ${namaArah(mwd[i])}`, wdir[i] !== null && `angin dari ${namaArah(wdir[i])}`].filter(Boolean).join(", ");
-    kanvas.setAttribute("aria-label", tuju.ada
-      ? `Ilustrasi laut dengan gelombang ${angka(wvht[i], 2)} meter dan buoy setinggi 3,8 meter` : "Data gelombang pada jam ini hilang");
+    const label = tuju.ada ? `Ilustrasi laut dengan gelombang ${angka(wvht[i], 2)} meter dan buoy setinggi 3,8 meter` : "Data gelombang pada jam ini hilang";
+    kanvas.setAttribute("aria-label", label); wadah.setAttribute("aria-label", label + ". Tombol panah memutar pandangan.");
     geser.value = i; geser.setAttribute("aria-valuetext", `${tanggal(t, true)} pukul ${pukul(t)}`);
     inputTanggal.value = iso[i].slice(0, 10);
     document.querySelectorAll("[data-waktu]").forEach(b => b.setAttribute("aria-pressed", MOMEN[b.dataset.waktu] === i));
-    if (gerakMinim) { fase = Math.PI / 2; tepatkan(); }
+    if (!gerak.jalan) { fase = Math.PI / 2; tepatkan(); }
     else { clearTimeout(cadangan); cadangan = setTimeout(tepatkan, 900); }
   }
   // Pastikan gambar berakhir tepat di nilai datanya, juga saat browser menahan animasi
   let cadangan = 0;
-  function tepatkan() { Object.assign(kini, { tinggi: tuju.tinggi, periode: tuju.periode, angin: tuju.angin }); gambar(); }
+  function tepatkan() { for (const n of Object.keys(kini)) kini[n] = tuju[n]; gambar(); }
 
   // ---------- Putar 3 hari sebelum sampai 3 hari sesudah ----------
   let pemutar = null;
@@ -192,7 +268,9 @@
   pilih.saatBerubah(tampilkan);
   tampilkan(pilih.i);
   tepatkan();
-  ukur();
+  aturTampilan(tampilan);
   document.fonts?.ready.then(ukur);
-  if (!gerakMinim) requestAnimationFrame(t => { sebelum = t; putaran(t); });
+  const nyalakan = () => requestAnimationFrame(t => { sebelum = t; putaran(t); });
+  gerak.saatBerubah(() => { if (gerak.jalan) nyalakan(); else tepatkan(); });
+  if (gerak.jalan) nyalakan();
 })();

@@ -23,10 +23,30 @@
 
   // ---------- Gelombang yang bisa ditarik ----------
   const L = 420, T = 300, PX = 26, AIR = 178, XB = 150;     // ukuran gambar; 26 piksel = 1 meter; XB = letak buoy
-  function ombak(tinggi) {
+  const PUNCAK = x => Math.cos((x - XB) / L * 4 * Math.PI);  // 1 di puncak, -1 di lembah; puncaknya tepat di buoy
+  function ombak(tinggi, turun = 0, geser = 0) {
     let d = "";
-    for (let x = 0; x <= L; x += 6) d += `${x ? "L" : "M"}${x} ${(AIR - tinggi / 2 * PX * Math.cos((x - XB) / L * 4 * Math.PI)).toFixed(1)}`;
+    for (let x = 0; x <= L; x += 6) d += `${x ? "L" : "M"}${x} ${(AIR + turun - tinggi / 2 * PX * PUNCAK(x + geser)).toFixed(1)}`;
     return d;
+  }
+  function air(tinggi) {                                    // garis bertumpuk seperti laut di pembuka halaman
+    const dasar = `L${L} ${T}L0 ${T}Z`, a = Math.max(5, tinggi / 2 * PX), cahaya = svg("linearGradient", { id: "tebak-cahaya", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: AIR - a, y2: AIR + a });
+    [[0, "#f2f9ff"], [.45, "#7db8f4"], [1, "#2f6cae"]].forEach(([offset, warna]) => cahaya.append(svg("stop", { offset, "stop-color": warna })));
+    const badan = svg("linearGradient", { id: "tebak-badan", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: AIR - a, y2: T });
+    badan.append(svg("stop", { offset: 0, "stop-color": "#0f3f6f" }), svg("stop", { offset: 1, "stop-color": WARNA.malam }));
+    const isi = [cahaya, badan];
+    for (let n = 3; n >= 1; n--) {
+      const d = ombak(tinggi * (1 - n * .17), -n * 9, n * 34);
+      isi.push(svg("path", { d: d + dasar, fill: WARNA.malam }), svg("path", { d, fill: "none", stroke: "url(#tebak-cahaya)", "stroke-width": 1, "stroke-opacity": .6 - n * .12 }));
+    }
+    isi.push(svg("path", { d: ombak(tinggi) + dasar, fill: "url(#tebak-badan)" }));
+    for (let n = 13; n >= 1; n--) {                         // gerak air mengecil makin dalam
+      const z = 4 * n ** 1.28;
+      isi.push(svg("path", { d: ombak(tinggi * Math.exp(-4 * Math.PI * z / L), z), fill: "none", stroke: "#6fb0f2", "stroke-width": 1, "stroke-opacity": .62 * Math.exp(-n * .15) }));
+    }
+    isi.push(svg("path", { d: ombak(tinggi), fill: "none", stroke: "url(#tebak-cahaya)", "stroke-width": 2.6 }));
+    if (tinggi >= 4) for (let x = 5; x < L; x += 9) if (PUNCAK(x) > .55) isi.push(svg("circle", { cx: x, cy: AIR - tinggi / 2 * PX * PUNCAK(x), r: 1.9, fill: WARNA.swell }));
+    return isi;
   }
   function buoy(tinggi) {                                   // buoy dan orang 1,7 m di puncak gelombang sebagai pembanding
     const grup = svg("g", { transform: `translate(${XB} ${AIR - tinggi / 2 * PX})` });
@@ -39,18 +59,19 @@
     return grup;
   }
   function gambarLaut() {
-    const t = +input.value, asli = wvht[soal[ke]], dasar = `L${L} ${T}L0 ${T}Z`;
+    const t = +input.value, asli = wvht[soal[ke]];
     if (tahap === "tebak") {
       const atas = AIR - t / 2 * PX, bawah = AIR + t / 2 * PX, x = 345;
       papan.replaceChildren(
-        svg("path", { d: ombak(t) + dasar, fill: WARNA.gelombang }), buoy(t),
-        svg("path", { d: `M${x} ${atas}V${bawah}M${x - 9} ${atas}h18M${x - 9} ${bawah}h18`, stroke: WARNA.tinta, "stroke-width": 2.5 }),
+        ...air(t), buoy(t),
+        svg("path", { d: `M${x} ${atas}V${bawah}M${x - 9} ${atas}h18M${x - 9} ${bawah}h18`, stroke: WARNA.tinta, "stroke-width": 2 }),
         svg("text", { x: x + 14, y: atas - 8, "text-anchor": "middle", class: "t-penanda" }, angka(t, 1) + " m"),
       );
     } else {
-      papan.replaceChildren(
-        svg("path", { d: ombak(asli) + dasar, fill: WARNA.gelombang }), buoy(asli),
-        svg("path", { d: ombak(t), fill: "none", stroke: WARNA.tinta, "stroke-width": 3 }),
+      papan.replaceChildren(                                // garis titik-titik = tebakan, gelombang penuh = yang sebenarnya
+        ...air(asli),
+        svg("path", { d: ombak(t), fill: "none", stroke: WARNA.tinta, "stroke-width": 4, "stroke-linecap": "round", "stroke-dasharray": "0 9" }),
+        buoy(asli),
       );
     }
     el("tebak-angka").textContent = angka(t, 1) + " m";
@@ -66,19 +87,21 @@
       const maks = Math.max(...n);
       n.forEach((c, k) => {
         if (!c) return;
-        const h = Math.max(2, c / maks * (dasar - 62));
-        isi.push(svg("rect", { x: px(k * .25) + .75, y: dasar - h, width: Math.max(1, px(.25) - px(0) - 1.5), height: h, fill: "#8fb9de" }));
+        const h = Math.max(2, c / maks * (dasar - 66)), x = px((k + .5) * .25);
+        isi.push(svg("path", { d: `M${x} ${dasar}v${-h}`, stroke: "#6fb0f2", "stroke-width": 1.5 }), svg("circle", { cx: x, cy: dasar - h, r: 3, fill: "#6fb0f2" }));
       });
     }
     for (let v = 0; v <= MAKS; v++) isi.push(svg("text", { x: px(v), y: H - 10, "text-anchor": v === 0 ? "start" : v === MAKS ? "end" : "middle", class: "t-sumbu" }, v === MAKS ? "9 m" : v));
     isi.push(svg("path", { d: `M${tepi} ${dasar}H${W - tepi}`, stroke: WARNA.redup, "stroke-width": 1.5 }));
-    const penanda = (v, teks, warna, y) => {
-      const x = px(v), kiri = x > W - 160;
-      isi.push(svg("path", { d: `M${x} ${y + 4}V${dasar}`, stroke: warna, "stroke-width": 4 }),
-        svg("text", { x: x + (kiri ? -9 : 9), y: y + 17, "text-anchor": kiri ? "end" : "start", class: "t-penanda" }, teks));
+    const penanda = (v, teks, y, titik2) => {
+      // Label pindah ke kiri bila di kanannya tidak muat atau ada garis tebakan
+      const x = px(v), kiri = x > W - 160 || (!titik2 && +input.value > v && x > 170);
+      isi.push(svg("path", { d: `M${x} ${y + 11}V${dasar}`, stroke: WARNA.tinta, "stroke-width": titik2 ? 4 : 3, "stroke-linecap": "round", ...(titik2 && { "stroke-dasharray": "0 9" }) }),
+        svg("circle", { cx: x, cy: y + 11, r: 6, fill: titik2 ? WARNA.malam : WARNA.tinta, stroke: WARNA.tinta, "stroke-width": 2.5 }),
+        svg("text", { x: x + (kiri ? -13 : 13), y: y + 17, "text-anchor": kiri ? "end" : "start", class: "t-penanda" }, teks));
     };
-    penanda(+input.value, "Tebakan " + angka(+input.value, 1) + " m", WARNA.tinta, 0);
-    if (tahap !== "tebak") penanda(wvht[i], "Sebenarnya " + angka(wvht[i], 2) + " m", WARNA.gelombang, 26);
+    penanda(+input.value, "Tebakan " + angka(+input.value, 1) + " m", 0, true);
+    if (tahap !== "tebak") penanda(wvht[i], "Sebenarnya " + angka(wvht[i], 2) + " m", 28, false);
     sebaran.setAttribute("viewBox", `0 0 ${W} ${H}`);
     sebaran.replaceChildren(...isi);
   }
@@ -99,7 +122,7 @@
     tahap = "terbuka"; input.disabled = true; lihat.hidden = false;
     galat.push(selisih); galatRata.push(Math.abs(RATA - wvht[i]));
     el("tebak-hasil").textContent = (selisih < .25 ? "Hampir tepat! " : `Meleset ${angka(selisih, 1)} m. `)
-      + `Saat anginnya sekitar ${angka(wspd[i], 1)} m/s, gelombang di sini pernah setinggi ${angka(Math.min(...mirip), 1)} sampai ${angka(Math.max(...mirip), 1)} m, seperti terlihat pada batang biru. `
+      + `Saat anginnya sekitar ${angka(wspd[i], 1)} m/s, gelombang di sini pernah setinggi ${angka(Math.min(...mirip), 1)} sampai ${angka(Math.max(...mirip), 1)} m, seperti terlihat pada garis biru. `
       + (dpd[i] >= 12 ? `Periode gelombang ini ${angka(dpd[i], 1)} detik, tanda swell dari jauh.` : `Periodenya ${angka(dpd[i], 1)} detik, lebih dekat ke gelombang bentukan angin setempat.`);
     tombol.textContent = ke + 1 < JUMLAH ? "Soal berikutnya" : "Lihat hasil akhir";
     gambar();
