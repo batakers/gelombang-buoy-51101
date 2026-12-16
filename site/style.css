@@ -39,7 +39,8 @@ html { scroll-behavior: smooth; scroll-padding-top: calc(var(--bilah) + .75rem);
 body { margin: 0; background: var(--malam); color: var(--tinta); font: 400 var(--t-isi)/1.55 var(--sans); }
 h1, h2, h3, p, dl, dd, ul, figure { margin: 0; }
 h1, h2, h3 { font-family: var(--sempit); text-wrap: balance; }
-h1 { font-size: clamp(2.9rem, 7.2vw, 6.25rem); line-height: .9; font-weight: 800; }
+h1 { font-size: clamp(2.5rem, 5vw, 4.5rem); line-height: .95; font-weight: 800; }
+h1 span { display: block; margin-top: .55rem; font-size: clamp(1.4rem, 2.3vw, 2.1rem); line-height: 1.1; font-weight: 700; color: var(--tinta-2); }      /* lokasi dan tahun: bagian kedua judul */
 h2 { font-size: clamp(2.3rem, 4.2vw, 3.75rem); line-height: .98; font-weight: 800; }
 h3 { font-size: 1.75rem; line-height: 1.05; font-weight: 700; }
 p { text-wrap: pretty; }

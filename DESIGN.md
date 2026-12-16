@@ -40,7 +40,7 @@ Nilai warna disimpan di dua tempat yang harus sama: `WARNA` di `site/hitung.js` 
 
 | Dipakai untuk | Huruf dan ukuran |
 |---|---|
-| Judul, angka besar | Sofia Sans Extra Condensed, 24 sampai 100 piksel |
+| Judul, angka besar | Sofia Sans Extra Condensed, 24 sampai 72 piksel. Yang terbesar selalu judul resmi topik, bukan kalimat temuan |
 | Pembuka bagian | Sofia Sans 19 piksel |
 | Isi dan tombol | Sofia Sans 17 piksel |
 | Keterangan, legenda, label kendali, tabel | Sofia Sans 15 piksel |

@@ -2,7 +2,7 @@
 
 Repo ini berisi data tinggi gelombang, periode gelombang, kecepatan angin, dan arah datangnya, **per jam selama lima tahun**, dari satu buoy di laut lepas barat laut Hawaii. Data utamanya hasil pengukuran alat, bukan perkiraan model.
 
-Data ini dipakai untuk Final Project Visualisasi Data (CAK4XBB3), Kelompok Laut: Jehezkiel Beny Brian, Shidqi Amarulloh, Bagus Adi Saputra, Muchammad Izza Haikal Rochman, dan Achmad Faiz Siregar. Visualisasinya bisa dilihat di https://gelombang-buoy-51101.vercel.app.
+Data ini dipakai untuk Final Project Visualisasi Data (CAK4XBB3) berjudul **Dinamika Tinggi Gelombang Signifikan dan Kecepatan Angin di Buoy NDBC 51101, Samudra Pasifik (2020-2024)**, oleh Kelompok Laut: Jehezkiel Beny Brian, Shidqi Amarulloh, Bagus Adi Saputra, Muchammad Izza Haikal Rochman, dan Achmad Faiz Siregar. Visualisasinya bisa dilihat di https://gelombang-buoy-51101.vercel.app.
 
 ## Sekilas
 
