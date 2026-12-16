@@ -3,7 +3,7 @@
 
 (() => {
   const menu = document.querySelector(".menu"), tautan = [...menu.querySelectorAll("a")], bagian = tautan.map(a => document.querySelector(a.getAttribute("href")));
-  let kini = -1, antre = 0;
+  let kini = 0, antre = 0;
   function tandai() {
     antre = 0;
     const garis = innerHeight * .35;                                     // bagian yang melewati garis ini dianggap sedang dibaca
@@ -18,6 +18,5 @@
     menu.scrollTo({ left: kiri, behavior: gerak.jalan ? "smooth" : "auto" });
   }
   const jadwalkan = () => { if (!antre) antre = requestAnimationFrame(tandai); };
-  addEventListener("scroll", jadwalkan, { passive: true }); addEventListener("resize", jadwalkan);
-  tandai();
+  addEventListener("scroll", jadwalkan, { passive: true }); addEventListener("resize", jadwalkan);      // keadaan awalnya sudah ada di index.html
 })();

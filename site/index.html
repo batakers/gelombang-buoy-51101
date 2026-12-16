@@ -8,14 +8,26 @@
 <meta name="description" content="Dashboard interaktif tinggi gelombang signifikan dan kecepatan angin di buoy NDBC 51101, Samudra Pasifik, 2020-2024.">
 <meta name="theme-color" content="#061a2b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231b64be'/%3E%3Cpath d='M10 18h12l-2 6h-8zM15 7h2v11h-2z' fill='%23ffc21a'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/sofia-sans-extra-condensed-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sofia-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<!-- Hanya untuk pembuka. Berkas bagian lain dimuat oleh muat.js saat bagiannya didekati -->
+<script defer src="dasar.js"></script>
+<script defer src="muat.js"></script>
+<script defer src="data.js"></script>
+<script defer src="hitung.js"></script>
+<script defer src="tiga.js"></script>
+<script defer src="laut3d.js"></script>
+<script defer src="laut.js"></script>
+<script defer src="menu.js"></script>
+<script defer src="sentuh.js"></script>
 </head>
 <body>
 <a class="lompat" href="#isi">Langsung ke grafik</a>
 
 <div class="bilah">
   <nav class="menu" aria-label="Bagian halaman">
-    <a href="#laut-atas">Laut</a>
+    <a href="#laut-atas" aria-current="true">Laut</a>
     <a href="#badai">Asal badai</a>
     <a href="#garis-waktu">Lima tahun</a>
     <a href="#tebak">Tebak</a>
@@ -38,15 +50,15 @@
       <p>Ombak tertingginya, 8,44&nbsp;meter, datang saat angin hanya 7,3&nbsp;m/s. Pilih waktu di bawah untuk melihat seperti apa laut saat itu.</p>
     </div>
     <div class="bacaan" aria-live="polite">
-      <p class="waktu"><strong id="b-tanggal"></strong> <span id="b-jam"></span></p>
+      <p class="waktu"><strong id="b-tanggal">22 Januari 2023</strong> <span id="b-jam">pukul 11.00 UTC</span></p>
       <dl>
-        <div class="gelombang"><dt>Tinggi gelombang</dt><dd id="b-wvht"></dd></div>
-        <div class="angin"><dt>Kecepatan angin</dt><dd id="b-wspd"></dd></div>
-        <div class="periode"><dt>Periode gelombang</dt><dd id="b-dpd"></dd></div>
+        <div class="gelombang"><dt>Tinggi gelombang</dt><dd id="b-wvht">8,44 <small>m</small></dd></div>
+        <div class="angin"><dt>Kecepatan angin</dt><dd id="b-wspd">7,3 <small>m/s</small></dd></div>
+        <div class="periode"><dt>Periode gelombang</dt><dd id="b-dpd">19,1 <small>detik</small></dd></div>
       </dl>
       <div class="arah">
-        <svg id="kompas" viewBox="-60 -60 120 120" role="img" aria-label="Arah datang gelombang dan angin"></svg>
-        <p id="b-arah"></p>
+        <svg id="kompas" viewBox="-60 -60 120 120" role="img" aria-label="Arah datang gelombang dan angin"><circle r="42" fill="none" stroke="#3f6079" stroke-width="1.5"/><text x="0" y="-52" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="currentColor">U</text><text x="52" y="0" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="currentColor">T</text><text x="0" y="52" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="currentColor">S</text><text x="-52" y="0" text-anchor="middle" dominant-baseline="central" font-size="16" font-weight="600" fill="currentColor">B</text><path d="M-35.6 -22.3L-10.2 -6.4M-23.2 -6.2L-10.2 -6.4L-15.7 -18.1" fill="none" stroke="#519ced" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 -21.6L10.3 -6.2M16.1 -17.8L10.3 -6.2L23.3 -5.8" fill="none" stroke="#e0733a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p id="b-arah">Gelombang dari barat laut, angin dari timur laut</p>
       </div>
     </div>
   </div>
@@ -57,7 +69,7 @@
       <button type="button" data-tampilan="naik" aria-pressed="false">Naik ke buoy</button>
       <button type="button" data-tampilan="samping" aria-pressed="false">Dari samping</button>
     </div>
-    <div id="laut-wadah" role="group" aria-label="Ilustrasi laut dengan buoy">
+    <div id="laut-wadah" class="putar" role="group" tabindex="0" aria-label="Ilustrasi laut dengan gelombang 8,44 meter dan buoy setinggi 3,8 meter. Tombol panah memutar pandangan.">
       <canvas id="laut-3d" aria-hidden="true"></canvas>
       <canvas id="laut-tanda" aria-hidden="true"></canvas>
       <canvas id="laut" role="img" aria-label="Ilustrasi penampang laut dengan buoy" hidden></canvas>
@@ -67,20 +79,20 @@
   <div class="pemutar">
     <div class="kendali">
       <div class="gugus dua-dua" role="group" aria-label="Pilih momen">
-        <button type="button" data-waktu="rekor">Rekor gelombang</button>
-        <button type="button" data-waktu="douglas">Hurricane Douglas</button>
-        <button type="button" data-waktu="angin">Angin paling kencang</button>
-        <button type="button" data-waktu="tenang">Laut paling tenang</button>
+        <button type="button" data-waktu="rekor" aria-pressed="true">Rekor gelombang</button>
+        <button type="button" data-waktu="douglas" aria-pressed="false">Hurricane Douglas</button>
+        <button type="button" data-waktu="angin" aria-pressed="false">Angin paling kencang</button>
+        <button type="button" data-waktu="tenang" aria-pressed="false">Laut paling tenang</button>
       </div>
       <button type="button" id="putar" class="utama">Putar dari 3 hari sebelumnya</button>
-      <label class="bidang ujung"><span class="ket">Tanggal</span> <input type="date" id="tanggal" min="2020-01-01" max="2024-12-31"></label>
+      <label class="bidang ujung"><span class="ket">Tanggal</span> <input type="date" id="tanggal" min="2020-01-01" max="2024-12-31" value="2023-01-22"></label>
     </div>
     <div class="geser">
-      <canvas id="siluet" aria-hidden="true"></canvas>
-      <input type="range" id="geser" min="0" step="1" aria-label="Waktu, per jam dari 2020 sampai 2024">
+      <svg id="siluet" aria-hidden="true"></svg>
+      <input type="range" id="geser" min="0" max="43847" step="1" value="26819" aria-label="Waktu, per jam dari 2020 sampai 2024" aria-valuetext="22 Januari 2023 pukul 11.00 UTC">
       <div class="tahun" aria-hidden="true"><span>2020</span><span>2021</span><span>2022</span><span>2023</span><span>2024</span></div>
     </div>
-    <p class="catatan"><span id="laut-ket"></span> Garis tegak di belakang penggeser adalah gelombang tertinggi pada tiap rentang waktu; makin terang, makin tinggi.</p>
+    <p class="catatan"><span id="laut-ket">Seret lautnya untuk memutar. Gelombang dan angin bergerak sesuai tinggi, periode, dan arah pada jam itu; huruf U, T, S, B menunjukkan mata angin. Skala tegaknya sesuai meteran, jarak mendatarnya dipadatkan menjadi seperenam. Riak kecil dan lengkung puncaknya hanya ilustrasi.</span> Garis tegak di belakang penggeser adalah gelombang tertinggi pada tiap rentang waktu; makin terang, makin tinggi.</p>
   </div>
 </header>
 
@@ -127,7 +139,7 @@
       <div class="geser rendah">
         <svg id="b-garis" preserveAspectRatio="none" aria-hidden="true"></svg>
         <input type="range" id="b-geser" min="0" max="138" step="1" value="84" disabled aria-label="Waktu selama badai, per jam">
-        <div class="tahun hari" id="b-hari" aria-hidden="true"></div>
+        <div class="tahun hari" id="b-hari" aria-hidden="true"><span>18 Jan</span><span>19 Jan</span><span>20 Jan</span><span>21 Jan</span><span>22 Jan</span><span>23 Jan</span></div>
       </div>
       <p class="catatan"><span id="b-ket-angin">Garis jingga mengikuti arah angin; makin terang, makin kencang.</span><span id="b-ket-gelombang" hidden>Garis putih pendek adalah muka gelombang yang bergerak searah rambatnya; makin panjang, makin tinggi.</span> Warna biru di peta adalah tinggi gelombang; bagian laut yang gelap di tepi berada di luar wilayah data. Garis tegak di belakang penggeser adalah gelombang yang diukur buoy tiap jam. <span id="b-ket-jalur">Titik putih adalah perhitungan jarak tempuh gelombang berperiode 19,1 detik di laut dalam (54 km/jam), dimulai dari puncak badai pada 21 Januari pukul 00.00 UTC.</span> Seret untuk memutar bola dunia, arahkan atau ketuk untuk membaca nilainya.</p>
       <p class="catatan">Angka di buoy adalah hasil pengukuran, sedangkan peta memakai model: WaveWatch III untuk gelombang dan ERA5 untuk angin. Naik turunnya cocok dengan buoy (korelasi 0,97 untuk gelombang, 0,85 sampai 0,90 untuk angin), tetapi model meremehkan puncak Januari: 5,9 m di titik buoy, padahal buoy mengukur 8,44 m.</p>
@@ -158,7 +170,7 @@
         </div>
       </div>
       <canvas id="lanskap" tabindex="0" role="img" aria-label="Relief 60 bulan data. Gelombang membentuk lima punggungan tinggi, satu di tiap musim dingin, sedangkan angin tidak. Tombol panah memutar relief."></canvas>
-      <p id="l-arti" class="arti" aria-live="polite"></p>
+      <p id="l-arti" class="arti" aria-live="polite">Lima punggungan tinggi adalah lima musim dingin. Titik putih menandai rata-rata 4 jam yang mencapai 4 m atau lebih.</p>
       <p class="catatan">Tiap garis adalah satu bulan, dari Januari 2020 di belakang sampai Desember 2024 di depan. Tinggi garis adalah rata-rata tiap 4 jam. Seret untuk memutar, arahkan atau ketuk untuk membaca nilainya.</p>
     </div>
     <h3 class="jeda">Baca nilainya per hari dan per jam</h3>
@@ -173,7 +185,7 @@
       </div>
     </div>
     <div id="g-waktu" class="grafik tinggi"></div>
-    <p class="petunjuk"><span id="resolusi"></span> <span id="petunjuk-seret">Seret di grafik untuk memperbesar, klik dua kali untuk kembali. Klik satu titik untuk melihat lautnya pada waktu itu.</span></p>
+    <p class="petunjuk"><span id="resolusi">Garis tipis adalah rata-rata harian, garis terang rata-rata bulanan. Titik putih menandai hari dengan rata-rata 4 m atau lebih.</span> <span id="petunjuk-seret"><span class="tetikus">Seret di grafik untuk memperbesar, klik dua kali untuk kembali. Klik satu titik untuk melihat lautnya pada waktu itu.</span><span class="jari">Ketuk satu titik untuk melihat lautnya pada waktu itu.</span></span></p>
   </section>
 
   <section id="tebak">
@@ -184,15 +196,15 @@
     <div class="dua tebak">
       <svg id="tebak-laut" viewBox="0 0 420 300" role="img" aria-label="Ombak setinggi tebakan, dengan buoy dan orang setinggi 1,7 meter sebagai pembanding"></svg>
       <div>
-        <p id="tebak-ke" class="ke"></p>
-        <h3 id="tebak-soal" aria-live="polite"></h3>
+        <p id="tebak-ke" class="ke">Soal 1 dari 5</p>
+        <h3 id="tebak-soal" aria-live="polite">Setinggi apa gelombangnya?</h3>
         <div class="kendali">
-          <label class="bidang panjang"><span class="ket">Tebakan</span> <input type="range" id="tebak-nilai" min="0.5" max="9" step="0.1" value="3"> <output id="tebak-angka" for="tebak-nilai"></output></label>
+          <label class="bidang panjang"><span class="ket">Tebakan</span> <input type="range" id="tebak-nilai" min="0.5" max="9" step="0.1" value="3"> <output id="tebak-angka" for="tebak-nilai">3,0 m</output></label>
           <button type="button" id="tebak-kunci" class="utama">Kunci tebakan</button>
           <button type="button" id="tebak-lihat" hidden>Lihat lautnya saat itu</button>
         </div>
         <svg id="tebak-sebaran" role="img" aria-label="Sebaran tinggi gelombang pada kecepatan angin yang mirip"></svg>
-        <p id="tebak-hasil" class="arti" aria-live="polite"></p>
+        <p id="tebak-hasil" class="arti" aria-live="polite">Tarik titik putihnya naik atau turun, atau geser pengaturnya, lalu kunci tebakan.</p>
       </div>
     </div>
   </section>
@@ -204,8 +216,8 @@
     </div>
     <div class="kendali">
       <div id="bulan" role="group" aria-label="Bulan atau musim">
-        <div class="gugus" id="bulan-musim"></div>
-        <div class="gugus dua-belas" id="bulan-nama"></div>
+        <div class="gugus" id="bulan-musim"><button type="button" data-k="0" aria-pressed="true">Semua</button><button type="button" data-k="1" aria-pressed="false">Musim dingin</button><button type="button" data-k="2" aria-pressed="false">Musim panas</button></div>
+        <div class="gugus dua-belas" id="bulan-nama"><button type="button" data-k="3" aria-pressed="false">Jan</button><button type="button" data-k="4" aria-pressed="false">Feb</button><button type="button" data-k="5" aria-pressed="false">Mar</button><button type="button" data-k="6" aria-pressed="false">Apr</button><button type="button" data-k="7" aria-pressed="false">Mei</button><button type="button" data-k="8" aria-pressed="false">Jun</button><button type="button" data-k="9" aria-pressed="false">Jul</button><button type="button" data-k="10" aria-pressed="false">Agu</button><button type="button" data-k="11" aria-pressed="false">Sep</button><button type="button" data-k="12" aria-pressed="false">Okt</button><button type="button" data-k="13" aria-pressed="false">Nov</button><button type="button" data-k="14" aria-pressed="false">Des</button></div>
       </div>
       <button type="button" id="bulan-putar" class="utama">Putar setahun</button>
     </div>
@@ -213,10 +225,10 @@
       <div id="g-sebar" class="grafik sedang"></div>
       <div>
         <div class="angka">
-          <p><strong id="r-nilai"></strong> korelasi angin dan gelombang</p>
-          <p><strong id="r-swell"></strong> jam berisi swell (periode 12 detik atau lebih)</p>
+          <p><strong id="r-nilai">0,43</strong> korelasi angin dan gelombang</p>
+          <p><strong id="r-swell">33%</strong> jam berisi swell (periode 12 detik atau lebih)</p>
         </div>
-        <p id="r-arti" class="arti"></p>
+        <p id="r-arti" class="arti">Hubungan angin dan gelombang sepanjang tahun tergolong sedang: angin kencang sering disertai gelombang tinggi, tetapi banyak pengecualiannya.</p>
         <div id="g-bulan" class="grafik pendek"></div>
       </div>
     </div>
@@ -253,8 +265,8 @@
       <canvas id="ruang-teks" aria-hidden="true"></canvas>
     </div>
     <div>
-      <p id="ruang-arti" class="arti" aria-live="polite"></p>
-      <p class="catatan"><span id="ruang-cara"></span> Seret untuk memutar, arahkan atau ketuk untuk membaca satu jam. Alat di buoy hanya mencatat 24 nilai periode, jadi titiknya digeser sedikit secara acak di sumbu periode supaya tidak menumpuk.</p>
+      <p id="ruang-arti" class="arti" aria-live="polite">43.340 jam. Korelasi angin dan gelombang 0,43 bila semuanya dicampur, tetapi 0,63 untuk periode pendek dan 0,37 untuk swell.</p>
+      <p class="catatan"><span id="ruang-cara">Dua sumbu mendatar adalah angin dan periode, sumbu tegaknya tinggi gelombang. Titik biru menanjak bersama angin, sedangkan titik putih tersebar jauh lebih acak.</span> Seret untuk memutar, arahkan atau ketuk untuk membaca satu jam. Alat di buoy hanya mencatat 24 nilai periode, jadi titiknya digeser sedikit secara acak di sumbu periode supaya tidak menumpuk.</p>
     </div>
   </section>
 
@@ -264,7 +276,7 @@
       <p>Makin besar kelopaknya, makin sering gelombang atau angin datang dari arah itu. Geser bulannya atau putar setahun penuh, lalu perhatikan kelopak gelombang berpindah sementara angin tetap paling sering dari timur.</p>
     </div>
     <div class="kendali">
-      <label class="bidang panjang"><span class="ket">Bulan</span> <input type="range" id="arah-bulan" min="1" max="12" step="1" value="1"> <output id="arah-nama" for="arah-bulan"></output></label>
+      <label class="bidang panjang"><span class="ket">Bulan</span> <input type="range" id="arah-bulan" min="1" max="12" step="1" value="1"> <output id="arah-nama" for="arah-bulan">Januari</output></label>
       <button type="button" id="arah-semua" aria-pressed="false">Semua bulan</button>
       <button type="button" id="arah-putar" class="utama">Putar setahun</button>
     </div>
@@ -280,7 +292,7 @@
         <svg id="mawar-angin" viewBox="-150 -145 300 290" role="img" aria-label="Mawar arah angin"></svg>
       </figure>
     </div>
-    <p id="arah-arti" class="arti lebar"></p>
+    <p id="arah-arti" class="arti lebar">Di bulan Januari, gelombang paling sering datang dari barat laut (55% jam) dan angin dari timur (23% jam). Arah utamanya berbeda, tanda bahwa banyak gelombang bukan bentukan angin setempat.</p>
     <details>
       <summary>Tabel arah untuk bulan yang dipilih</summary>
       <table id="t-arah"><thead><tr><th>Datang dari</th><th>Gelombang</th><th>Angin</th></tr></thead><tbody></tbody></table>
@@ -290,7 +302,7 @@
   <section id="hari">
     <div class="kepala-bagian">
       <h2>Setiap garis adalah satu hari</h2>
-      <p id="p-arti" aria-live="polite"></p>
+      <p id="p-arti" aria-live="polite">Tiap lingkaran dibaca seperti jam: tanggal 1 di atas, lalu berputar searah jarum jam. Garis panjang berarti gelombang tinggi.</p>
     </div>
     <div class="kendali">
       <div class="bidang">
@@ -300,11 +312,11 @@
           <button type="button" data-susun="1" aria-pressed="false">Arah datang</button>
         </div>
       </div>
-      <label class="bidang"><span class="ket">Bulan</span> <select id="p-bulan"></select></label>
+      <label class="bidang"><span class="ket">Bulan</span> <select id="p-bulan"><option>Semua bulan</option></select></label>
       <button type="button" id="p-unduh">Unduh poster (PNG)</button>
     </div>
     <p class="legenda"><span style="--w:#ffffff">Swell, periode 12 detik atau lebih</span><span style="--w:#519ced">Periode di bawah 12 detik</span><span style="--w:#ffc21a">Hari yang sedang dilihat</span></p>
-    <p id="p-ringkas" class="arti lebar" aria-live="polite"></p>
+    <p id="p-ringkas" class="arti lebar" aria-live="polite">1.821 dari 1.827 hari punya data gelombang. Pilih satu bulan atau arahkan kursor ke satu garis untuk membacanya.</p>
     <canvas id="poster" role="img" aria-label="Enam puluh lingkaran bulanan. Tiap garis adalah tinggi gelombang tertinggi satu hari. Ringkasan tiap bulan bisa dibaca lewat pilihan Bulan."></canvas>
   </section>
 
@@ -314,21 +326,21 @@
       <p>64 di antaranya terjadi pada November sampai Maret. Pilih satu kejadian untuk membandingkan gelombang, angin, dan periodenya dari 3 hari sebelum sampai 3 hari sesudah puncak.</p>
     </div>
     <div class="kendali">
-      <label class="bidang"><span class="ket">Kejadian</span> <select id="pilih-kejadian"></select></label>
+      <label class="bidang"><span class="ket">Kejadian</span> <select id="pilih-kejadian"><option>8,44 m, 22 Januari 2023</option></select></label>
     </div>
     <p class="legenda"><span style="--w:#ffffff">Swell, periode 12 detik atau lebih</span><span style="--w:#519ced">Periode di bawah 12 detik</span><span style="--w:#ffc21a">Kejadian yang dipilih</span></p>
     <div id="g-kejadian" class="grafik pendek"></div>
-    <p id="k-arti" class="arti lebar"></p>
+    <p id="k-arti" class="arti lebar">22 Januari 2023: puncak 8,44 m, dengan angin rata-rata 5,9 m/s selama 12 jam sebelumnya. Gelombang datang dari barat laut, angin dari timur laut. Periodenya panjang sedangkan anginnya tidak kencang, jadi gelombang ini sebagian besar kiriman dari jauh.</p>
     <div class="kendali">
       <button type="button" id="ke-putar" class="utama">Putar kejadiannya</button>
       <button type="button" id="ke-laut">Lihat lautnya saat itu</button>
-      <span id="ke-saat"></span>
+      <span id="ke-saat">Puncak pada 22 Januari 2023, 11.00 UTC</span>
     </div>
     <div id="g-anatomi" class="grafik tinggi"></div>
-    <p id="k-petunjuk" class="petunjuk"></p>
+    <p id="k-petunjuk" class="petunjuk">Di grafik atas, tiap garis adalah satu kejadian, dimulai dari batas 4 m. Di grafik bawah, tiap garis adalah satu jam; pada gelombang, putih berarti swell.</p>
     <details>
       <summary>Tabel semua kejadian</summary>
-      <div class="gulir"><table id="t-kejadian"><thead><tr><th>Puncak (UTC)</th><th>Gelombang (m)</th><th>Angin 12 jam sebelumnya (m/s)</th><th>Periode (detik)</th><th>Jenis</th></tr></thead><tbody></tbody></table></div>
+      <div class="gulir" tabindex="0" role="region" aria-label="Tabel semua kejadian, bisa digulir"><table id="t-kejadian"><thead><tr><th>Puncak (UTC)</th><th>Gelombang (m)</th><th>Angin 12 jam sebelumnya (m/s)</th><th>Periode (detik)</th><th>Jenis</th></tr></thead><tbody></tbody></table></div>
     </details>
   </section>
 
@@ -338,15 +350,15 @@
       <p>Moving average merata-ratakan beberapa hari terakhir. Geser ukurannya: window kecil masih memperlihatkan badai, window 365 hari menghapus musim dan menyisakan garis yang hampir datar.</p>
     </div>
     <div class="kendali">
-      <label class="bidang panjang"><span class="ket">Window</span> <input type="range" id="window" min="1" max="365" value="30"> <output id="window-nilai" for="window"></output></label>
+      <label class="bidang panjang"><span class="ket">Window</span> <input type="range" id="window" min="1" max="365" value="30"> <output id="window-nilai" for="window">30 hari</output></label>
       <div class="gugus" role="group" aria-label="Ukuran window siap pakai">
-        <button type="button" data-window="7">7 hari</button>
-        <button type="button" data-window="30">30 hari</button>
-        <button type="button" data-window="365">365 hari</button>
+        <button type="button" data-window="7" aria-pressed="false">7 hari</button>
+        <button type="button" data-window="30" aria-pressed="true">30 hari</button>
+        <button type="button" data-window="365" aria-pressed="false">365 hari</button>
       </div>
     </div>
     <div id="g-ma" class="grafik sedang"></div>
-    <p id="ma-arti" class="arti lebar"></p>
+    <p id="ma-arti" class="arti lebar">Dengan window 30 hari, garisnya bergerak antara 1,42 dan 3,69 m (simpangan baku 0,55 m). 29 hari pertama kosong karena datanya belum cukup untuk dirata-ratakan.</p>
 
     <div class="kepala-bagian jeda">
       <h3>Model mana yang cocok?</h3>
@@ -360,7 +372,7 @@
       </div>
     </div>
     <div id="g-model" class="grafik sedang"></div>
-    <p id="model-arti" class="arti lebar"></p>
+    <p id="model-arti" class="arti lebar">R² = 0,86. Garis lurus ditambah satu gelombang sinus tahunan mengikuti data dengan baik. Kemiringan trennya +0,023 m per tahun, dengan selang kepercayaan 95% dari -0,016 sampai +0,062. Karena memuat nol, data ini tidak cukup untuk menyimpulkan ada tren.</p>
   </section>
 
   <section id="jelajah">
@@ -371,7 +383,7 @@
     <div class="kendali">
       <div class="bidang">
         <span class="ket" id="k-contoh">Contoh</span>
-        <div class="gugus dua-dua" role="group" aria-labelledby="k-contoh" id="contoh"></div>
+        <div class="gugus dua-dua" role="group" aria-labelledby="k-contoh" id="contoh"><button type="button" data-contoh="lemah" aria-pressed="true">Gelombang tinggi, angin lemah</button><button type="button" data-contoh="swell" aria-pressed="false">Swell musim dingin</button><button type="button" data-contoh="panas" aria-pressed="false">Swell musim panas</button><button type="button" data-contoh="tenang" aria-pressed="false">Laut tenang</button></div>
       </div>
       <button type="button" id="s-hapus">Hapus semua saringan</button>
     </div>
@@ -379,16 +391,16 @@
     <div class="saringan tiga" id="saring-rentang"></div>
     <div class="saringan" id="saring-pilihan"></div>
     <div class="hasil">
-      <p><strong id="s-jam"></strong> <span id="s-jam-arti"></span></p>
-      <p><strong id="s-tinggi"></strong> <span id="s-tinggi-arti"></span></p>
-      <p><strong id="s-angin"></strong> <span id="s-angin-arti"></span></p>
+      <p><strong id="s-jam">779</strong> <span id="s-jam-arti">jam cocok, 1,8% dari data</span></p>
+      <p><strong id="s-tinggi">4,71 m</strong> <span id="s-tinggi-arti">rata-rata gelombang (semua data 2,28 m)</span></p>
+      <p><strong id="s-angin">5,1 m/s</strong> <span id="s-angin-arti">rata-rata angin (semua data 6,6 m/s)</span></p>
     </div>
     <div class="kendali">
       <button type="button" id="s-lihat" class="utama">Lihat salah satu jamnya</button>
     </div>
     <p class="legenda"><span class="kotak kosong">Tidak ada data</span><span class="kotak" style="--w:#173550">Tidak ada jam cocok</span><span class="kotak" style="--w:#2f6cae">1 sampai 6 jam</span><span class="kotak" style="--w:#6fb0f2">7 sampai 15 jam</span><span class="kotak" style="--w:#e0effd">16 jam atau lebih</span></p>
     <canvas id="kalender" role="img" aria-label="Kalender 2020 sampai 2024, satu garis tegak per hari. Makin terang garisnya, makin banyak jam yang cocok di hari itu."></canvas>
-    <p id="s-arti" class="arti lebar" aria-live="polite"></p>
+    <p id="s-arti" class="arti lebar" aria-live="polite">Jam yang cocok tersebar di 107 hari. Klik satu hari di kalender untuk melihat lautnya.</p>
     <p class="petunjuk">Tinggi garis adalah porsi jam, jadi bentuk sebaran jam yang cocok bisa dibandingkan dengan seluruh data. Grafik periode tampak bergerigi karena di data ini hanya ada 24 nilai periode yang berbeda.</p>
   </section>
 
@@ -420,21 +432,5 @@
 
 <div id="petik" class="petik" hidden></div>
 <noscript><p class="tanpa-js">Halaman ini membutuhkan JavaScript untuk menampilkan grafik. Aktifkan JavaScript di browser, lalu muat ulang halaman.</p></noscript>
-<script src="data.js"></script>
-<script src="vendor/plotly-cartesian.min.js"></script>
-<script src="hitung.js"></script>
-<script src="tiga.js"></script>
-<script src="laut3d.js"></script>
-<script src="laut.js"></script>
-<script src="badai.js"></script>
-<script src="lanskap.js"></script>
-<script src="poster.js"></script>
-<script src="grafik.js"></script>
-<script src="awan.js"></script>
-<script src="tebak.js"></script>
-<script src="arah.js"></script>
-<script src="jelajah.js"></script>
-<script src="menu.js"></script>
-<script src="sentuh.js"></script>
 </body>
 </html>

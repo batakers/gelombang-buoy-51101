@@ -93,7 +93,7 @@
   });
 
   // ---------- Membaca satu bulan atau satu hari ----------
-  pilihBulan.append(new Option("Semua bulan", -1), ...bulanData.map((m, b) => new Option(`${BULAN_PENUH[m.bulan]} ${m.tahun}`, b)));
+  pilihBulan.replaceChildren(new Option("Semua bulan", -1), ...bulanData.map((m, b) => new Option(`${BULAN_PENUH[m.bulan]} ${m.tahun}`, b)));
   pilihBulan.addEventListener("change", () => { ringkas(); gambar(); });
   function ringkas() {
     const b = bulanDipilih();

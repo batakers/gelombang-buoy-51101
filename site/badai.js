@@ -1,5 +1,5 @@
 // Bagian "Asal badai": bola dunia dengan medan gelombang (WaveWatch III) dan garis aliran angin (ERA5).
-// Datanya dibuat oleh buat_data_badai.py dan baru dimuat saat bagian ini hampir terlihat.
+// Datanya dibuat oleh buat_data_badai.py dan baru dimuat bersama berkas ini, saat bagiannya hampir terlihat (muat.js).
 "use strict";
 
 (() => {
@@ -231,7 +231,7 @@
 
   // ---------- Angka di samping peta ----------
   function bacaan() {
-    const i = d.jamAwal + Math.round(jam), p = d.puncak[Math.round(jam / d.langkah)], t = waktu[i];
+    const i = d.jamAwal + Math.round(jam), p = d.puncak[Math.round(jam / d.langkah)], t = saat(i);
     el("b-waktu").textContent = `${tanggal(t, true)}, ${pukul(t)}`;
     el("b-tinggi").textContent = wvht[i] === null ? "tidak ada data" : angka(wvht[i], 2) + " m";
     el("b-angin").textContent = wspd[i] === null ? "tidak ada data" : angka(wspd[i], 1) + " m/s";
@@ -247,7 +247,7 @@
     }
     garis.setAttribute("viewBox", `0 0 ${w} ${h}`);
     garis.replaceChildren(...JENJANG_TINGGI.map((j, n) => svg("path", { d: jalan[n], stroke: j.warna, "stroke-width": w < 700 ? 1.2 : 2, "stroke-linecap": "round" })));
-    const hari = el("b-hari"); hari.replaceChildren(...Array.from({ length: Math.ceil((d.maksJam + 1) / 24) }, (_, k) => { const x = document.createElement("span"); x.textContent = tanggal(waktu[d.jamAwal + k * 24]).replace(/ \d{4}$/, ""); return x; }));
+    const hari = el("b-hari"); hari.replaceChildren(...Array.from({ length: Math.ceil((d.maksJam + 1) / 24) }, (_, k) => { const x = document.createElement("span"); x.textContent = tanggal(saat(d.jamAwal + k * 24)).replace(/ \d{4}$/, ""); return x; }));
   }
 
   // ---------- Tata letak ----------
@@ -332,19 +332,13 @@
 
   // ---------- Memuat data ----------
   let diminta = "jan";
-  const berkas = {};
-  const muat = src => (berkas[src] ??= new Promise((ya, gagal) => {
-    const s = document.createElement("script");
-    s.src = src; s.onload = ya; s.onerror = () => { delete berkas[src]; s.remove(); gagal(new Error(src)); };
-    document.head.append(s);
-  }));
   async function buka(nama) {
     diminta = nama; hentikan();
     document.querySelectorAll("[data-badai]").forEach(b => b.setAttribute("aria-pressed", b.dataset.badai === nama));
     el("b-judul").textContent = KISAH[nama].judul; el("b-teks").textContent = KISAH[nama].teks;
     el("b-ket-jalur").hidden = !KISAH[nama].perjalanan;
     if (!siap[nama]) { status.hidden = false; status.firstElementChild.textContent = "Memuat data badai"; el("b-ulang").hidden = true; }
-    try { await Promise.all([muat("darat.js"), muat(`data_badai_${nama}.js`)]); } catch {
+    try { await Promise.all([muatBerkas("darat.js"), muatBerkas(`data_badai_${nama}.js`)]); } catch {
       if (diminta === nama) { status.hidden = false; status.firstElementChild.textContent = "Data badai gagal dimuat. Periksa koneksi internet, lalu coba lagi."; el("b-ulang").hidden = false; }
       return;
     }
@@ -355,6 +349,5 @@
     document.querySelectorAll("#badai [disabled]").forEach(x => { x.disabled = false; });
     ukur(); nyalakan();
   }
-  const intip = new IntersectionObserver(([e]) => { if (e.isIntersecting) { intip.disconnect(); buka("jan"); } }, { rootMargin: "900px" });
-  intip.observe(peta);
+  buka("jan");
 })();

@@ -13,14 +13,23 @@ const wspd = skala(BUOY.wspd, 100);   // kecepatan angin (m/s)
 const dpd = skala(BUOY.dpd, 100);     // periode dominan (detik)
 const { mwd, wdir } = BUOY;           // arah datang gelombang dan angin (derajat dari utara)
 
-const waktu = Array.from({ length: N }, (_, i) => new Date(MULAI + i * JAM));
-const iso = waktu.map(t => t.toISOString().slice(0, 16));
-const bulanKe = waktu.map(t => t.getUTCMonth());          // 0 = Januari
+const saat = i => new Date(MULAI + i * JAM);               // waktu jam ke-i
+malas("waktu", () => Array.from({ length: N }, (_, i) => saat(i)));
+malas("iso", () => {                                       // "2020-01-01T00:00", disusun per hari karena toISOString 43.848 kali terlalu lambat di HP
+  const pukulIso = Array.from({ length: 24 }, (_, j) => `T${String(j).padStart(2, "0")}:00`), hasil = [];
+  for (let i = 0; i < N; i += 24) { const h = saat(i).toISOString().slice(0, 10); for (let j = 0; j < 24 && i + j < N; j++) hasil.push(h + pukulIso[j]); }
+  return hasil;
+});
+malas("bulanKe", () => {                                   // 0 = Januari
+  const hasil = new Array(N);
+  for (let i = 0; i < N; i += 24) hasil.fill(saat(i).getUTCMonth(), i, Math.min(N, i + 24));
+  return hasil;
+});
 const indeksJam = teks => Math.round((Date.parse(teks + "Z") - MULAI) / JAM);
 
 // ---------- Format Indonesia ----------
-const FORMAT = [0, 1, 2, 3].map(d => new Intl.NumberFormat("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d }));      // dibuat sekali; toLocaleString membuatnya lagi di tiap panggilan dan itu lambat di HP
-const angka = (v, d = 1) => FORMAT[d].format(v);
+const FORMAT = [];                                         // dibuat sekali per jumlah desimal; toLocaleString membuatnya lagi di tiap panggilan dan itu lambat di HP
+const angka = (v, d = 1) => (FORMAT[d] ??= new Intl.NumberFormat("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
 const tanggal = (t, penuh = false) => `${t.getUTCDate()} ${(penuh ? BULAN_PENUH : BULAN)[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
 const pukul = t => String(t.getUTCHours()).padStart(2, "0") + ".00 UTC";
 
@@ -44,8 +53,11 @@ function korelasi(idx) {                                   // Pearson r antara a
 }
 
 // Jam yang punya gelombang, angin, dan periode sekaligus
-const lengkap = [];
-for (let i = 0; i < N; i++) if (wvht[i] !== null && wspd[i] !== null && dpd[i] !== null) lengkap.push(i);
+malas("lengkap", () => {
+  const hasil = [];
+  for (let i = 0; i < N; i++) if (wvht[i] !== null && wspd[i] !== null && dpd[i] !== null) hasil.push(i);
+  return hasil;
+});
 
 function ringkasBulan(daftarBulan) {
   const idx = daftarBulan ? lengkap.filter(i => daftarBulan.includes(bulanKe[i])) : lengkap;
@@ -61,8 +73,8 @@ function harianDari(arr) {
   }
   return hasil;
 }
-const harianWvht = harianDari(wvht), harianWspd = harianDari(wspd), harianDpd = harianDari(dpd);
-const tanggalHarian = harianWvht.map((_, d) => iso[d * 24].slice(0, 10));
+malas("harianWvht", () => harianDari(wvht)); malas("harianWspd", () => harianDari(wspd)); malas("harianDpd", () => harianDari(dpd));
+malas("tanggalHarian", () => harianWvht.map((_, d) => iso[d * 24].slice(0, 10)));
 
 // Moving average w hari ke belakang: minimal 70% window terisi, w-1 hari pertama dibiarkan kosong
 function movingAverage(seri, w) {
@@ -77,11 +89,14 @@ function movingAverage(seri, w) {
 }
 
 // ---------- Rata-rata bulanan dan model tren ----------
-const bulanan = [];
-for (let y = 2020; y < 2025; y++) for (let m = 0; m < 12; m++) {
-  const a = (Date.UTC(y, m, 1) - MULAI) / JAM, b = (Date.UTC(y, m + 1, 1) - MULAI) / JAM;
-  bulanan.push({ t: new Date(Date.UTC(y, m, 15)), wvht: rata(wvht.slice(a, b)), wspd: rata(wspd.slice(a, b)) });
-}
+malas("bulanan", () => {
+  const hasil = [];
+  for (let y = 2020; y < 2025; y++) for (let m = 0; m < 12; m++) {
+    const a = (Date.UTC(y, m, 1) - MULAI) / JAM, b = (Date.UTC(y, m + 1, 1) - MULAI) / JAM;
+    hasil.push({ t: new Date(Date.UTC(y, m, 15)), wvht: rata(wvht.slice(a, b)), wspd: rata(wspd.slice(a, b)) });
+  }
+  return hasil;
+});
 const polinom = (koef, x) => koef.reduce((s, k) => s * x + k, 0);
 const MODEL = {
   linear: x => polinom(BUOY.model.linear.koef, x),
@@ -93,13 +108,12 @@ const MODEL = {
 };
 
 // ---------- Kejadian gelombang >= 4 m; jeda lebih dari 48 jam = kejadian baru ----------
-const kejadian = [];
-{
-  let grup = [];
+malas("kejadian", () => {
+  const hasil = []; let grup = [];
   const tutup = () => {
     if (!grup.length) return;
     const p = grup.reduce((a, b) => (wvht[b] > wvht[a] ? b : a));
-    kejadian.push({ i: p, tinggi: wvht[p], lama: grup.length, angin12: rata(wspd.slice(Math.max(0, p - 12), p + 1)), periode: dpd[p] });
+    hasil.push({ i: p, tinggi: wvht[p], lama: grup.length, angin12: rata(wspd.slice(Math.max(0, p - 12), p + 1)), periode: dpd[p] });
     grup = [];
   };
   for (let i = 0; i < N; i++) {
@@ -108,7 +122,8 @@ const kejadian = [];
     grup.push(i);
   }
   tutup();
-}
+  return hasil;
+});
 
 // ---------- Momen pilihan ----------
 const cariEkstrem = (arr, lebih) => arr.reduce((a, v, i) => (v !== null && (a < 0 || lebih(v, arr[a])) ? i : a), -1);
@@ -146,11 +161,6 @@ document.querySelectorAll("[data-gerak]").forEach(b => b.addEventListener("click
 if (!gerak.jalan) gerak.atur(false);
 
 // ---------- Bantuan tampilan yang dipakai semua bagian ----------
-// Satu palet untuk semua visual: garis terang di atas laut malam. Putih = swell, kuning = buoy dan jam yang sedang dilihat.
-const WARNA = {
-  malam: "#061a2b", panel: "#123049", garis: "#1c3a51", redup: "#3f6079", tepi: "#6f90a8", tinta: "#f2f7fb", tinta2: "#b9cfdf",
-  gelombang: "#519ced", angin: "#e0733a", periode: "#2fa58f", swell: "#ffffff", buoy: "#ffc21a",
-};
 // Garis di belakang kedua penggeser waktu: makin terang, makin tinggi gelombangnya (meter)
 const JENJANG_TINGGI = [{ sampai: 2.5, warna: "#2f6cae" }, { sampai: 4, warna: "#6fb0f2" }, { sampai: Infinity, warna: "#f2f9ff" }];
 const el = id => document.getElementById(id);

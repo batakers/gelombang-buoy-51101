@@ -3,17 +3,21 @@
 "use strict";
 
 (() => {
-  const kanvas = el("laut"), g = kanvas.getContext("2d");
+  const kanvas = el("laut"); let g = null;                                // kanvas tampilan samping, baru disiapkan bila tampilan itu dibuka
   const siluet = el("siluet"), geser = el("geser"), inputTanggal = el("tanggal"), tombolPutar = el("putar");
 
-  // Nilai yang sedang digambar; bergerak halus menuju data jam terpilih. "dari" = arah datang dalam derajat dari utara
+  // Nilai yang sedang digambar di tampilan samping; bergerak halus menuju data jam terpilih. "dari" = arah datang dalam derajat dari utara
   const kini = { tinggi: 0, periode: 10, angin: 0, dariOmbak: 0, dariAngin: 0 };
   const tuju = { tinggi: 0, periode: 10, angin: 0, dariOmbak: 0, dariAngin: 0, arahOmbak: 1, arahAngin: -1, ada: true };
   let fase = Math.PI / 2, lebar = 0, tinggiPx = 0, sebelum = 0;
 
   // Tiga tampilan: 3d, naik (dari atas buoy), dan samping (penampang, juga cadangan bila WebGL tidak tersedia)
-  const wadah = el("laut-wadah"), laut3D = buatLaut3D(el("laut-3d"), el("laut-tanda"));
-  let tampilan = laut3D ? "3d" : "samping";
+  const wadah = el("laut-wadah"), perintah = buatLaut3D(el("laut-3d"), el("laut-tanda"), kabar => {
+    // Bila kartu grafis terputus atau tidak tersedia, tampilan samping menggantikannya sampai pulih
+    if (kabar === "rusak") { aturTampilan("samping"); el("laut-tampilan").hidden = true; }
+    if (kabar === "pulih") { el("laut-tampilan").hidden = false; aturTampilan("3d"); }
+  });
+  let tampilan = "3d", terlihat = true;
   const KETERANGAN = {
     "3d": "Seret lautnya untuk memutar. Gelombang dan angin bergerak sesuai tinggi, periode, dan arah pada jam itu; huruf U, T, S, B menunjukkan mata angin. Skala tegaknya sesuai meteran, jarak mendatarnya dipadatkan menjadi seperenam. Riak kecil dan lengkung puncaknya hanya ilustrasi.",
     naik: "Pandangan orang setinggi 1,7 m di atas buoy, dimulai ke arah datangnya gelombang. Seret untuk menoleh. Jarak mendatarnya dipadatkan menjadi seperenam, jadi lerengnya tampak lebih curam daripada aslinya.",
@@ -23,29 +27,24 @@
     tampilan = nama;
     el("laut-3d").hidden = el("laut-tanda").hidden = nama === "samping"; kanvas.hidden = nama !== "samping";
     wadah.classList.toggle("putar", nama !== "samping"); wadah.tabIndex = nama === "samping" ? -1 : 0;
-    laut3D?.atur(nama === "naik");
-    if (nama === "naik") laut3D.hadapi(kini.dariOmbak);
+    if (nama === "samping") samakan(); else perintah("pandang", nama === "naik");
     el("laut-tampilan").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tampilan === nama));
-    el("laut-ket").textContent = KETERANGAN[nama]; ukur();
+    el("laut-ket").textContent = KETERANGAN[nama]; ukur(); nyalakan();
   }
   el("laut-tampilan").addEventListener("click", e => { if (e.target.dataset.tampilan) aturTampilan(e.target.dataset.tampilan); });
-  if (laut3D) {
-    tiga.kendali(wadah, { putar: (dx, dy) => { if (tampilan !== "samping") { laut3D.putar(dx, dy); if (!gerak.jalan) gambar(); } } });
-    // Bila kartu grafis terputus, tampilan samping menggantikannya sampai pulih
-    laut3D.saatRusak = () => { aturTampilan("samping"); el("laut-tampilan").hidden = true; };
-    laut3D.saatPulih = () => { el("laut-tampilan").hidden = false; aturTampilan("3d"); };
-  } else el("laut-tampilan").hidden = true;
+  tiga.kendali(wadah, { putar: (dx, dy) => { if (tampilan !== "samping") perintah("putar", dx, dy); } });
 
+  let L = 0, T = 0;                                                      // ukuran wadah, dikabarkan browser sesudah tata letaknya selesai; menanyakannya lebih awal menahan halaman
+  new ResizeObserver(([e]) => { L = Math.round(e.contentRect.width); T = Math.round(e.contentRect.height); ukur(); }).observe(wadah);
   function ukur() {
+    if (!L) return;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    for (const k of [kanvas, siluet]) {
-      k.width = k.clientWidth * dpr; k.height = k.clientHeight * dpr;
-      k.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    if (tampilan !== "samping") laut3D.ukur();
-    const lebarLama = lebar; lebar = kanvas.clientWidth; tinggiPx = kanvas.clientHeight;
+    gambarSiluet();
+    if (tampilan !== "samping") return perintah("ukuran", L, T, dpr);
+    g ??= kanvas.getContext("2d"); kanvas.width = L * dpr; kanvas.height = T * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const lebarLama = lebar; lebar = L; tinggiPx = T;
     if (lebar !== lebarLama) hembusan = Array.from({ length: lebar < 700 ? 70 : 170 }, () => ({ x: Math.random() * lebar, y: Math.random() * rataAir(), s: .55 + Math.random() * .9 }));
-    gambarSiluet(); gambar();
+    gambar();
   }
 
   // ---------- Permukaan air ----------
@@ -165,8 +164,7 @@
   }
 
   function gambar(dt = 0) {
-    if (tampilan !== "samping") return laut3D.gambar(kini, tuju, fase, dt);
-    if (!lebar) return;
+    if (tampilan !== "samping" || !lebar) return;
     g.clearRect(0, 0, lebar, tinggiPx);
     gambarAngin(dt); gambarAir();
     gambarBuoy(lebar < 700 ? lebar * 0.62 : lebar * 0.42);
@@ -177,36 +175,31 @@
     }
   }
 
-  let terlihat = true;
-  new IntersectionObserver(([e]) => { terlihat = e.isIntersecting; }).observe(wadah);
-  const putaranTerpendek = (dari, ke) => ((ke - dari + 540) % 360) - 180;
+  new IntersectionObserver(([e]) => { terlihat = e.isIntersecting; nyalakan(); }).observe(wadah);
+  let bingkai = 0;
+  const bergerak = () => gerak.jalan && terlihat && tampilan === "samping";
   function putaran(t) {
-    if (!gerak.jalan) return;
+    bingkai = 0; if (!bergerak()) return;
     const lewat = Math.max(0, (t - sebelum) / 1000), dt = Math.min(0.05, lewat); sebelum = t;
-    if (terlihat) {
-      const k = 1 - Math.exp(-lewat * 6);                                // memakai waktu nyata, jadi tetap cepat di perangkat lambat
-      kini.tinggi += (tuju.tinggi - kini.tinggi) * k;
-      kini.periode += (tuju.periode - kini.periode) * k;
-      kini.angin += (tuju.angin - kini.angin) * k;
-      for (const n of ["dariOmbak", "dariAngin"]) kini[n] = (kini[n] + putaranTerpendek(kini[n], tuju[n]) * k + 360) % 360;
-      fase += dt * 2 * Math.PI / kini.periode;                           // gerak sesuai periode aslinya
-      gambar(dt);
-    }
-    requestAnimationFrame(putaran);
+    dekatkan(kini, tuju, lewat); fase += dt * 2 * Math.PI / kini.periode;      // gerak sesuai periode aslinya
+    gambar(dt); bingkai = requestAnimationFrame(putaran);
+  }
+  // Hanya satu yang bergerak: tampilan samping di sini, atau laut 3D di pekerjanya
+  function nyalakan() {
+    perintah("terlihat", terlihat && tampilan !== "samping");
+    if (!bingkai && bergerak()) { sebelum = performance.now(); bingkai = requestAnimationFrame(putaran); }
   }
 
   // ---------- Garis waktu: tiap garis tegak adalah gelombang tertinggi pada rentang selebar 3 piksel ----------
+  // Berupa SVG, bukan kanvas: menyiapkan kanvas pertama di halaman bisa menahan HP ratusan milidetik
+  let lebarSiluet = 0;
   function gambarSiluet() {
-    const s = siluet.getContext("2d"), L = siluet.clientWidth, T = siluet.clientHeight, lompat = 3, n = Math.floor(L / lompat);
-    const maks = new Float32Array(n);
-    wvht.forEach((v, i) => { const p = Math.min(n - 1, Math.floor(i / N * n)); if (v !== null && v > maks[p]) maks[p] = v; });
-    s.clearRect(0, 0, L, T); s.lineWidth = 1.5; s.lineCap = "round";
-    JENJANG_TINGGI.forEach((j, n) => {
-      const a = n ? JENJANG_TINGGI[n - 1].sampai : 0;
-      s.strokeStyle = j.warna; s.beginPath();
-      maks.forEach((v, p) => { if (v > a && v <= j.sampai) { const x = p * lompat + 1; s.moveTo(x, T); s.lineTo(x, T - v / 8.8 * T); } });
-      s.stroke();
-    });
+    const T = 92, lompat = 3, n = Math.floor(siluet.clientWidth / lompat);                  // 92 piksel, sama dengan tingginya di style.css
+    if (n === lebarSiluet) return;
+    lebarSiluet = n; const maks = new Float32Array(n), jalur = JENJANG_TINGGI.map(() => "");
+    for (let i = 0; i < N; i++) { const p = Math.min(n - 1, Math.floor(i / N * n)), v = wvht[i]; if (v !== null && v > maks[p]) maks[p] = v; }
+    maks.forEach((v, p) => { if (v > 0) jalur[JENJANG_TINGGI.findIndex(j => v <= j.sampai)] += `M${p * lompat + 1} ${T}V${(T - v / 8.8 * T).toFixed(1)}`; });
+    siluet.replaceChildren(...JENJANG_TINGGI.map((j, k) => svg("path", { d: jalur[k], stroke: j.warna, "stroke-width": 1.5, "stroke-linecap": "round" })));
   }
 
   // ---------- Kompas ----------
@@ -225,14 +218,18 @@
 
   // ---------- Perubahan jam ----------
   const isi = (id, v, satuan, d) => { el(id).innerHTML = v === null ? "<small>tidak ada data</small>" : `${angka(v, d)} <small>${satuan}</small>`; };
-  function tampilkan(i) {
-    const t = waktu[i];
+  function tampilkan(i, langsung = false) {
     tuju.ada = wvht[i] !== null;
     tuju.tinggi = wvht[i] ?? 0; tuju.periode = dpd[i] ?? 10; tuju.angin = wspd[i] ?? 0;
     // datang dari barat (181-359°) berarti bergerak ke kanan
     if (mwd[i] !== null) { tuju.arahOmbak = Math.sin(mwd[i] * Math.PI / 180) > 0 ? -1 : 1; tuju.dariOmbak = mwd[i]; }
     if (wdir[i] !== null) { tuju.arahAngin = Math.sin(wdir[i] * Math.PI / 180) > 0 ? -1 : 1; tuju.dariAngin = wdir[i]; }
-
+    perintah("data", { ...tuju }, langsung);
+    if (!gerak.jalan) fase = Math.PI / 2;
+    if (langsung || !gerak.jalan) tepatkan(); else { clearTimeout(cadangan); cadangan = setTimeout(tepatkan, 900); }
+  }
+  function tulis(i) {
+    const t = saat(i);
     el("b-tanggal").textContent = tanggal(t, true); el("b-jam").textContent = "pukul " + pukul(t);
     isi("b-wvht", wvht[i], "m", 2); isi("b-wspd", wspd[i], "m/s", 1); isi("b-dpd", dpd[i], "detik", 1);
     gambarKompas(i);
@@ -240,14 +237,13 @@
     const label = tuju.ada ? `Ilustrasi laut dengan gelombang ${angka(wvht[i], 2)} meter dan buoy setinggi 3,8 meter` : "Data gelombang pada jam ini hilang";
     kanvas.setAttribute("aria-label", label); wadah.setAttribute("aria-label", label + ". Tombol panah memutar pandangan.");
     geser.value = i; geser.setAttribute("aria-valuetext", `${tanggal(t, true)} pukul ${pukul(t)}`);
-    inputTanggal.value = iso[i].slice(0, 10);
+    inputTanggal.value = t.toISOString().slice(0, 10);
     document.querySelectorAll("[data-waktu]").forEach(b => b.setAttribute("aria-pressed", MOMEN[b.dataset.waktu] === i));
-    if (!gerak.jalan) { fase = Math.PI / 2; tepatkan(); }
-    else { clearTimeout(cadangan); cadangan = setTimeout(tepatkan, 900); }
   }
   // Pastikan gambar berakhir tepat di nilai datanya, juga saat browser menahan animasi
   let cadangan = 0;
-  function tepatkan() { for (const n of Object.keys(kini)) kini[n] = tuju[n]; gambar(); }
+  function samakan() { for (const n of Object.keys(kini)) kini[n] = tuju[n]; }
+  function tepatkan() { samakan(); gambar(); }
 
   // ---------- Putar 3 hari sebelum sampai 3 hari sesudah ----------
   let pemutar = null;
@@ -263,14 +259,10 @@
   geser.addEventListener("input", () => { berhenti(); pilih.ubah(+geser.value); });
   inputTanggal.addEventListener("change", () => { if (inputTanggal.value) { berhenti(); pilih.ubah(indeksJam(inputTanggal.value + "T12:00")); } });
   document.querySelectorAll("[data-waktu]").forEach(b => b.addEventListener("click", () => { berhenti(); pilih.ubah(MOMEN[b.dataset.waktu]); }));
-  addEventListener("resize", ukur);
 
-  pilih.saatBerubah(tampilkan);
-  tampilkan(pilih.i);
-  tepatkan();
-  aturTampilan(tampilan);
-  document.fonts?.ready.then(ukur);
-  const nyalakan = () => requestAnimationFrame(t => { sebelum = t; putaran(t); });
-  gerak.saatBerubah(() => { if (gerak.jalan) nyalakan(); else tepatkan(); });
-  if (gerak.jalan) nyalakan();
+  pilih.saatBerubah(i => { tampilkan(i); tulis(i); });
+  if (+geser.value !== pilih.i || inputTanggal.value !== saat(pilih.i).toISOString().slice(0, 10)) tulis(pilih.i);      // isi awalnya sudah ada di index.html
+  perintah("gerak", gerak.jalan); tampilkan(pilih.i, true);
+  document.fonts?.ready.then(() => gambar());
+  gerak.saatBerubah(() => { perintah("gerak", gerak.jalan); if (gerak.jalan) nyalakan(); else tepatkan(); });
 })();

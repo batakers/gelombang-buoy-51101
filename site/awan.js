@@ -52,8 +52,8 @@
   const langkahTitik = k => lembut(Math.max(0, Math.min(1, maju * 1.5 - jenis[k * 2 + 1] * .5)));   // tiap titik berangkat sedikit berbeda waktunya
   function titikKe(k) { const p = langkahTitik(k); return [0, 1, 2].map(n => letak[dari][k * 3 + n] + (letak[ke][k * 3 + n] - letak[dari][k * 3 + n]) * p); }
 
-  function siapkan() {
-    const pr = tiga.program(gl, `
+  async function siapkan() {
+    const [pr] = await tiga.program(gl, [[`
       in vec3 a, b; in vec2 jenis; in float terpilih; uniform mat4 m; uniform float maju, ukuran, lapis; out vec4 c;
       void main() {
         float p = clamp(maju * 1.5 - jenis.y * .5, 0., 1.); p = p < .5 ? 4. * p * p * p : 1. - pow(-2. * p + 2., 3.) / 2.;
@@ -65,7 +65,8 @@
         gl_PointSize = ukuran * (lapis > .5 ? 1. : .8) * 4. / w;
       }`, `
       in vec4 c; out vec4 o;
-      void main() { float d = length(gl_PointCoord - .5); if (d > .5) discard; float a = c.a * smoothstep(.5, .34, d); o = vec4(c.rgb * a, a); }`);
+      void main() { float d = length(gl_PointCoord - .5); if (d > .5) discard; float a = c.a * smoothstep(.5, .34, d); o = vec4(c.rgb * a, a); }`]]);
+    if (gl.isContextLost()) return;
     const vao = gl.createVertexArray(), penyangga = {};
     gl.bindVertexArray(vao);
     for (const [n, b, isi] of [["a", 3, letak[dari]], ["b", 3, letak[ke]], ["jenis", 2, jenis], ["terpilih", 1, SOROT[sorot].tanda]]) {
@@ -74,9 +75,9 @@
     }
     gl.bindVertexArray(null);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
-    alat = { pr, vao, penyangga };
+    alat = { pr, vao, penyangga }; gambar();
   }
-  const isiUlang = (n, isi) => { gl.bindBuffer(gl.ARRAY_BUFFER, alat.penyangga[n]); gl.bufferData(gl.ARRAY_BUFFER, isi, gl.DYNAMIC_DRAW); };
+  const isiUlang = (n, isi) => { if (!alat) return; gl.bindBuffer(gl.ARRAY_BUFFER, alat.penyangga[n]); gl.bufferData(gl.ARRAY_BUFFER, isi, gl.DYNAMIC_DRAW); };
 
   // ---------- Kamera ----------
   const AYUNAN = 13, goyangan = t => (ayun && gerak.jalan ? Math.sin((t - mulaiAyun) / 2600) * AYUNAN : 0);
@@ -243,7 +244,7 @@
     wadah.hidden = true; document.querySelectorAll("#awan .kendali").forEach(k => { k.hidden = true; });
     el("ruang-cara").textContent = "Browser ini tidak mendukung WebGL, jadi awan titiknya tidak bisa ditampilkan. Angka di atas tetap dihitung dari seluruh data."; return;
   }
-  Object.assign(kamera, SUDUT_AWAL[0]); siapkan(); ukur();
+  Object.assign(kamera, SUDUT_AWAL[0]); ukur(); siapkan();
   tiga.kendali(wadah, {
     putar(dx, dy) { kamera.putar += goyangan(performance.now()) + dx; ayun = false; tujuanKamera = null; kamera.tunduk = Math.max(-10, Math.min(88, kamera.tunduk + dy)); hover = -1; gambar(); },
     arahkan, pergi() { petik.tutup(); if (hover >= 0) { hover = -1; gambar(); } },
@@ -259,7 +260,7 @@
   gerak.saatBerubah(() => { if (gerak.jalan) { ayun = true; mulaiAyun = performance.now(); } segarkan(); });
   pilih.saatBerubah(() => { if (terlihat && !bingkai) gambar(); });
   kanvas.addEventListener("webglcontextlost", e => { e.preventDefault(); alat = null; });
-  kanvas.addEventListener("webglcontextrestored", () => { siapkan(); gambar(); });
+  kanvas.addEventListener("webglcontextrestored", siapkan);
   let tunda = 0; addEventListener("resize", () => { clearTimeout(tunda); tunda = setTimeout(ukur, 120); });
   document.fonts?.ready.then(() => gambar());
 })();

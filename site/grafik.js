@@ -17,7 +17,6 @@
       months: BULAN_PENUH, shortMonths: BULAN, decimal: ",", thousands: ".", date: "%d/%m/%Y",
     },
   });
-  if (sentuh) el("petunjuk-seret").textContent = "Ketuk satu titik untuk melihat lautnya pada waktu itu.";
   const KONFIG = { responsive: true, displayModeBar: false, locale: "id", doubleClick: "reset", showTips: false };
   const TANGGAL_SUMBU = [{ dtickrange: [null, 36e5], value: "%H.%M\n%-d %b %Y" }, { dtickrange: [36e5, 864e5], value: "%H.%M\n%-d %b" }, { dtickrange: [864e5, "M1"], value: "%-d %b\n%Y" }, { dtickrange: ["M1", "M6"], value: "%b\n%Y" }, { dtickrange: ["M12", null], value: "%Y" }];
   const GARIS_BIDIK = { spikecolor: C.tinta2, spikethickness: 1, spikedash: "solid" };
@@ -87,12 +86,11 @@
   }
 
   // ---------- Urutan menggambar ----------
-  // Menggambar semua grafik sekaligus membuat halaman di HP membeku beberapa detik. Karena itu tiap grafik digambar bergiliran
-  // dengan jeda, supaya halaman tetap bisa digulir. Kalau kendalinya disentuh lebih dulu, grafiknya digambar saat itu juga.
-  const giliran = [];
-  function bergilir(gambar) {
-    let sudah = false; const siapkan = () => { if (!sudah) { sudah = true; gambar(); } };
-    giliran.push(siapkan); return siapkan;
+  // Menggambar semua grafik sekaligus membuat halaman di HP membeku beberapa detik. Karena itu tiap grafik baru digambar
+  // saat didekati (muat.js). Kalau kendalinya disentuh lebih dulu, grafiknya digambar saat itu juga.
+  function bergilir(wadah, gambar) {
+    const siapkan = () => { if (!siapkan.sudah) { siapkan.sudah = true; gambar(); } };
+    saatDekat(wadah, siapkan); return siapkan;
   }
 
   // ---------- 1. Lima tahun: gelombang dan angin, dua panel dengan satu sumbu waktu ----------
@@ -129,7 +127,7 @@
     }), KONFIG);
   }
   const rapikan = v => new Date(typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T").slice(0, 19) + (String(v).length > 10 ? "Z" : "T00:00Z"))).toISOString().slice(0, 16);
-  const siapkanWaktu = bergilir(() => {
+  const siapkanWaktu = bergilir(G_WAKTU, () => {
     gambarWaktu();
     G_WAKTU.on("plotly_relayout", e => {
       if (e["xaxis.range[0]"]) rentang = [rapikan(e["xaxis.range[0]"]), rapikan(e["xaxis.range[1]"])];
@@ -152,11 +150,9 @@
   el("rentang").addEventListener("click", e => { if (e.target.dataset.tahun) aturTahun(e.target.dataset.tahun); });
 
   // ---------- 2. Angin dan gelombang menurut bulan ----------
+  // Nomor urutnya sama dengan data-k pada tombol di index.html
   const PILIHAN = [["Semua", null, "sepanjang tahun"], ["Musim dingin", [11, 0, 1], "di musim dingin (Desember sampai Februari)"], ["Musim panas", [5, 6, 7], "di musim panas (Juni sampai Agustus)"],
     ...BULAN.map((b, m) => [b, [m], "di bulan " + BULAN_PENUH[m]])];
-  PILIHAN.forEach(([nama], k) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = nama; b.dataset.k = k; el(k < 3 ? "bulan-musim" : "bulan-nama").append(b);
-  });
   const PER_BULAN = BULAN.map((_, m) => ringkasBulan([m]));
   let bulanPilih = 0, jamBisa = null;
   const KX = .5, KY = .25, NX = 40, NY = 36;                // tiap titik mewakili 0,5 m/s x 0,25 m
@@ -247,14 +243,14 @@
     }), KONFIG);
   }
   el("bulan").addEventListener("click", e => { if (e.target.dataset.k) { berhentiBulan(); keBulan(+e.target.dataset.k); } });
-  const siapkanSebar = bergilir(() => {
+  const siapkanSebar = bergilir(G_SEBAR, () => {
     gambarSebar(); lapisanSebar = lapisan(G_SEBAR);
     el("g-bulan").on("plotly_click", e => { berhentiBulan(); keBulan(3 + BULAN.indexOf(e.points[0].x)); });
   });
 
   // ---------- 3. Kejadian gelombang tinggi: satu garis tegak dari batas 4 m sampai puncaknya ----------
   let kPilih = kejadian.findIndex(k => k.i === MOMEN.rekor);
-  const pilihan = el("pilih-kejadian");
+  const pilihan = el("pilih-kejadian"); pilihan.replaceChildren();
   kejadian.map((k, n) => [k, n]).sort((a, b) => b[0].tinggi - a[0].tinggi).forEach(([k, n]) => {
     pilihan.append(new Option(`${angka(k.tinggi, 2)} m, ${tanggal(waktu[k.i], true)}`, n));
     const tr = el("t-kejadian").tBodies[0].insertRow();
@@ -353,7 +349,7 @@
     };
     putarKejadian.bingkai = requestAnimationFrame(langkah); putarKejadian.pasti = setTimeout(berhentiKejadian, LAMA_KEJADIAN + 500);
   });
-  const siapkanKejadian = bergilir(() => {
+  const siapkanKejadian = bergilir(el("g-kejadian"), () => {
     gambarKejadian(); lapisanAnatomi = lapisan(G_ANATOMI);
     el("g-kejadian").on("plotly_click", e => { const c = e.points[0].customdata; if (c) { kPilih = c[0]; gambarKejadian(); } });
   });
@@ -393,7 +389,7 @@
     siapkanMA(); const awal = +inputW.value, akhir = +b.dataset.window; clearTimeout(tetap);
     geserWindow.mulai(awal === akhir ? 0 : 1500, p => { inputW.value = Math.round(awal * (akhir / awal) ** p); lukisMA(); }, () => { inputW.value = akhir; gambarMA(); });
   }));
-  const siapkanMA = bergilir(() => { gambarMA(); lapisanMA = lapisan(G_MA); });
+  const siapkanMA = bergilir(G_MA, () => { gambarMA(); lapisanMA = lapisan(G_MA); });
 
   const ARTI_MODEL = {
     linear: "Garis lurus hampir tidak menjelaskan apa pun, karena naik turunnya musim saling meniadakan.",
@@ -430,22 +426,18 @@
       lukisBercahaya(g, garis.map((v, k) => [x(KURVA_MS[k]), y(v)]), C.gelombang, TERANG.gelombang);
     }, gambarModel);
   });
-  const siapkanModel = bergilir(() => { gambarModel(); lapisanModel = lapisan(G_MODEL); });
+  const siapkanModel = bergilir(G_MODEL, () => { gambarModel(); lapisanModel = lapisan(G_MODEL); });
 
   // ---------- Jam terpilih ikut tampil di grafik (ditunda sebentar supaya geseran tetap lancar) ----------
   let tunda = 0, tundaUkur = 0;
   pilih.saatBerubah(i => {
     clearTimeout(tunda);
     tunda = setTimeout(() => {
-      siapkanWaktu(); siapkanSebar();
-      Plotly.relayout(G_WAKTU, { shapes: [garisJam(i)] });
-      gambarSebar();
+      if (siapkanWaktu.sudah) Plotly.relayout(G_WAKTU, { shapes: [garisJam(i)] });
+      if (siapkanSebar.sudah) gambarSebar();
     }, 180);
   });
   let lebarLama = innerWidth;                                            // di HP, tinggi layar berubah tiap kali bilah alamat muncul; itu tidak perlu menghentikan pemutaran
-  addEventListener("resize", () => { if (innerWidth === lebarLama) return; lebarLama = innerWidth; clearTimeout(tundaUkur); tundaUkur = setTimeout(() => { siapkanSebar(); siapkanKejadian(); gambarSebar(); gambarAnatomi(kejadian[kPilih]); }, 200); });
+  addEventListener("resize", () => { if (innerWidth === lebarLama) return; lebarLama = innerWidth; clearTimeout(tundaUkur); tundaUkur = setTimeout(() => { if (siapkanSebar.sudah) gambarSebar(); if (siapkanKejadian.sudah) gambarAnatomi(kejadian[kPilih]); }, 200); });
   gerak.saatBerubah(() => { if (!gerak.jalan) { berhentiKejadian(); berhentiBulan(); } });
-
-  const berikutnya = () => { giliran.shift()(); if (giliran.length) setTimeout(berikutnya, 30); };
-  setTimeout(berikutnya, 30);
 })();

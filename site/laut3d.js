@@ -1,12 +1,50 @@
 // Laut 3D di pembuka: tinggi, periode, dan arah gelombang serta angin dari jam yang dipilih.
 // Sumbu x ke timur, z ke selatan, y ke atas dalam meter. Jarak mendatar dipadatkan menjadi seperenamnya.
+// Berkas ini dijalankan dua kali: di halaman, dan di dalam pekerja (web worker) yang menggambar lautnya di jalur terpisah,
+// jadi halaman tetap lancar digulir. Browser yang belum bisa begitu menggambarnya di halaman seperti biasa.
 "use strict";
 
-// Mengembalikan null bila perangkat tidak mendukung WebGL 2; laut.js lalu memakai tampilan dari samping
-function buatLaut3D(kanvas, tanda) {
+const DI_PEKERJA = typeof document === "undefined";
+if (DI_PEKERJA) importScripts("dasar.js", "tiga.js");
+
+// Nilai yang digambar bergerak halus menuju data jam terpilih. lewat = detik sejak gambar sebelumnya
+function dekatkan(kini, tuju, lewat) {
+  const k = 1 - Math.exp(-lewat * 6);                                    // memakai waktu nyata, jadi tetap cepat di perangkat lambat
+  for (const n of ["tinggi", "periode", "angin"]) kini[n] += (tuju[n] - kini[n]) * k;
+  for (const n of ["dariOmbak", "dariAngin"]) kini[n] = (kini[n] + (((tuju[n] - kini[n] + 540) % 360) - 180) * k + 360) % 360;      // putaran terpendek
+}
+
+// Mengembalikan fungsi untuk memberi perintah kepada laut, misalnya kirim("putar", 5, 0). kabar("rusak") dipanggil bila WebGL 2
+// tidak tersedia atau kartu grafisnya terputus; laut.js lalu memakai tampilan dari samping sampai ada kabar("pulih")
+function buatLaut3D(kanvas, tanda, kabar) {
+  let tujuan = null; const antre = [];
+  const sambungkan = f => { tujuan = f; antre.splice(0).forEach(f); };
+  function diHalaman() {
+    const mesin = mesinLaut(kanvas, tanda, kabar);
+    sambungkan(([nama, ...isi]) => mesin?.[nama](...isi)); if (!mesin) kabar("rusak");
+  }
+  if (typeof Worker === "undefined" || !kanvas.transferControlToOffscreen) setTimeout(diHalaman);
+  else {
+    const pekerja = new Worker("laut3d.js");
+    pekerja.onmessage = ({ data }) => {
+      if (data === "tidak bisa") { pekerja.terminate(); diHalaman(); } else if (data !== "bisa") kabar(data);
+      else { const k = [kanvas, tanda].map(x => x.transferControlToOffscreen()); pekerja.postMessage(["mulai", ...k], k); sambungkan(perintah => pekerja.postMessage(perintah)); }
+    };
+    pekerja.onerror = () => { pekerja.terminate(); if (tujuan) kabar("rusak"); else diHalaman(); };
+  }
+  return (...perintah) => { if (tujuan) tujuan(perintah); else antre.push(perintah); };
+}
+
+// Huruf untuk tulisan di kanvas. Pekerja tidak memakai style.css, jadi hurufnya dimuat sendiri
+const hurufLaut = () => (DI_PEKERJA
+  ? Promise.all([["Sofia Sans", "sofia-sans"], ["Sofia Sans Extra Condensed", "sofia-sans-extra-condensed"]].map(([nama, f]) => new FontFace(nama, `url(fonts/${f}-latin-wght-normal.woff2)`, { weight: "1 1000" }).load().then(h => fonts.add(h))))
+  : Promise.resolve(document.fonts?.load('800 215px "Sofia Sans Extra Condensed"', "51101"))).catch(() => {});
+
+function mesinLaut(kanvas, tanda, kabar) {
   const gl = kanvas.getContext("webgl2", { alpha: false, antialias: true });
   if (!gl) return null;
   const g = tanda.getContext("2d"), PADAT = 1 / 6, LUAS = 260, SUDUT = 36, RAD = Math.PI / 180;
+  const huruf = hurufLaut();
   let L = 0, T = 0, dpr = 1, alat = null;
 
   // ---------- Permukaan air: rumus yang sama dihitung di kartu grafis (untuk gambar) dan di sini (untuk letak buoy) ----------
@@ -27,8 +65,9 @@ function buatLaut3D(kanvas, tanda) {
     float utama(vec2 p) { float maju = dot(p, arah), sisi = dot(p, vec2(-arah.y, arah.x)); return tinggi * .5 * (.72 + .28 * cos(sisi * gel * .55)) * sin(gel * maju - fase + 3.14159265 + .5 * sin(sisi * gel * .4)); }
     float riak(vec2 p) { float h = 0.; ${RIAK.map(([b, p, w], n) => `h += ${w.toFixed(2)} * sin(${(2 * Math.PI / p).toFixed(5)} * dot(p, vec2(cos(sudutAngin + ${b.toFixed(2)}), sin(sudutAngin + ${b.toFixed(2)}))) - fase * ${(2.1 + n * .6).toFixed(2)});`).join(" ")} return h * laju * .016; }`;
 
-  function siapkan() {
-    const laut = tiga.program(gl, `${RUMUS}
+  let diminta = null;                                                    // lebar layar (sempit atau tidak) yang bidang airnya sedang atau sudah disiapkan
+  async function siapkan(sempit) {
+    const [laut, benda, garis] = await tiga.program(gl, [[`${RUMUS}
       in vec2 p; uniform mat4 m; out vec2 letak; out float h, bukit; out vec3 normal;
       float air(vec2 q) { return utama(q) + riak(q); }
       void main() {
@@ -59,17 +98,18 @@ function buatLaut3D(kanvas, tanda) {
         }
         float d = distance(letak, mata.xz);
         o = vec4(mix(malam, c, exp(-d * d / 13000.)), 1.);
-      }`);
-    const benda = tiga.program(gl, `
+      }`], [`
       in vec3 p, n, warna; in vec2 uv; uniform mat4 m, model; out vec3 c; out vec2 w; out float s;
       void main() { vec3 nn = mat3(model) * n; s = .76 + .24 * max(0., dot(normalize(nn), normalize(vec3(-.35, .8, .5)))); c = warna; w = uv; gl_Position = m * model * vec4(p, 1.); }`, `
       in vec3 c; in vec2 w; in float s; uniform sampler2D nomor; out vec4 o;
-      void main() { o = vec4((w.x < -.5 ? c : texture(nomor, w).rgb) * s, 1.); }`);
+      void main() { o = vec4((w.x < -.5 ? c : texture(nomor, w).rgb) * s, 1.); }`], tiga.GARIS]);
+    await huruf;
+    if (diminta !== sempit || gl.isContextLost()) return;                // keadaannya berubah selama menunggu
 
     // Bidang air: makin rapat di dekat buoy
-    const n = L < 700 ? 150 : 230, titik = new Float32Array((n + 1) ** 2 * 2), urut = new Uint32Array(n * n * 6), jarak = k => { const u = k / n * 2 - 1; return Math.sign(u) * Math.abs(u) ** 1.7 * LUAS; };
-    for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { titik[k++] = jarak(i); titik[k++] = jarak(j); }
-    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; urut.set([a, b, a + 1, a + 1, b, b + 1], k); k += 6; }
+    const n = sempit ? 150 : 230, titik = new Float32Array((n + 1) ** 2 * 2), urut = new Uint32Array(n * n * 6), jarak = Float32Array.from({ length: n + 1 }, (_, k) => { const u = k / n * 2 - 1; return Math.sign(u) * Math.abs(u) ** 1.7 * LUAS; });
+    for (let j = 0, k = 0; j <= n; j++) for (let i = 0; i <= n; i++) { titik[k++] = jarak[i]; titik[k++] = jarak[j]; }
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; urut[k++] = a; urut[k++] = b; urut[k++] = a + 1; urut[k++] = a + 1; urut[k++] = b; urut[k++] = b + 1; }
     const vaoLaut = gl.createVertexArray(); gl.bindVertexArray(vaoLaut);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, titik, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(laut.letak("p")); gl.vertexAttribPointer(laut.letak("p"), 2, gl.FLOAT, false, 0, 0);
@@ -91,15 +131,13 @@ function buatLaut3D(kanvas, tanda) {
     [["p", 3, 0], ["n", 3, 12], ["warna", 3, 24], ["uv", 2, 36]].forEach(([nama, b, o]) => { const l = benda.letak(nama); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, b, gl.FLOAT, false, 44, o); });
     gl.bindVertexArray(null);
 
-    const k = document.createElement("canvas"), c = k.getContext("2d"), nomor = gl.createTexture(); k.width = 1024; k.height = 256;
-    const tulis = () => {
-      c.fillStyle = WARNA.buoy; c.fillRect(0, 0, 1024, 256); c.fillStyle = WARNA.malam; c.textAlign = "center"; c.textBaseline = "middle"; c.font = '800 215px "Sofia Sans Extra Condensed", sans-serif'; c.fillText("51101", 512, 136);
-      gl.bindTexture(gl.TEXTURE_2D, nomor); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, k); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    };
-    tulis(); document.fonts?.load('800 215px "Sofia Sans Extra Condensed"', "51101").then(() => { if (!gl.isContextLost()) tulis(); });
-    alat = { laut, benda, vaoLaut, vaoBenda, jumlahLaut: urut.length, jumlahBuoy, jumlahOrang, garis: tiga.garis(gl), nomor };
+    const k = DI_PEKERJA ? new OffscreenCanvas(1024, 256) : Object.assign(document.createElement("canvas"), { width: 1024, height: 256 }), c = k.getContext("2d"), nomor = gl.createTexture();
+    c.fillStyle = WARNA.buoy; c.fillRect(0, 0, 1024, 256); c.fillStyle = WARNA.malam; c.textAlign = "center"; c.textBaseline = "middle"; c.font = '800 215px "Sofia Sans Extra Condensed", sans-serif'; c.fillText("51101", 512, 136);
+    gl.bindTexture(gl.TEXTURE_2D, nomor); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, k); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    alat = { laut, benda, vaoLaut, vaoBenda, jumlahLaut: urut.length, jumlahBuoy, jumlahOrang, garis: tiga.garis(gl, garis), nomor };
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(...tiga.warna(WARNA.malam), 1);
+    gambar(); nyalakan(); kabar("siap");
   }
 
   // ---------- Angin: garis yang bergerak searah angin, panjang dan lajunya sebanding dengan kecepatannya ----------
@@ -130,9 +168,9 @@ function buatLaut3D(kanvas, tanda) {
     return { mata, m: tiga.kali(tiga.perspektif(SUDUT, rasio, .5, 900), tiga.lihat(mata, pusat)) };
   }
 
-  function gambar(k, tuju, fase, dt) {
+  function gambar(dt = 0) {
     if (!L || !alat || gl.isContextLost()) return;
-    const s = keadaan(k, fase), air = tinggiAir(s, 0, 0), { m, mata } = matriks(s, air), { laut, benda } = alat;
+    const s = keadaan(kini, fase), air = tinggiAir(s, 0, 0), { m, mata } = matriks(s, air), { laut, benda } = alat;
     gl.viewport(0, 0, kanvas.width, kanvas.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(laut.p); gl.uniformMatrix4fv(laut.u.m, false, m);
     gl.uniform2fv(laut.u.arah, s.arah); gl.uniform3fv(laut.u.mata, mata); gl.uniform3fv(laut.u.malam, tiga.warna(WARNA.malam));
@@ -154,16 +192,16 @@ function buatLaut3D(kanvas, tanda) {
       kaki.forEach((v, n) => { batang(v, puncak, .07); batang(tengah[n], tengah[(n + 1) % 3], .05); });
       batang([1, 1.75, 0], [1, 1.2, 0], .32); batang([1, 1.25, .08], [1, .45, .1], .13); batang([1, 1.25, -.08], [1, .45, -.1], .13);
       // Panji searah angin: mendatar saat kencang, terkulai saat tenang
-      const kuat = Math.min(1, s.laju / 12), turun = (1 - kuat) * 1.2 + (gerak.jalan ? Math.sin(fase * 5) * .05 * s.laju / 8 : 0), [px, py, pz] = B(0, 3.8, 0), jingga = tiga.warna(WARNA.angin);
+      const kuat = Math.min(1, s.laju / 12), turun = (1 - kuat) * 1.2 + (jalan ? Math.sin(fase * 5) * .05 * s.laju / 8 : 0), [px, py, pz] = B(0, 3.8, 0), jingga = tiga.warna(WARNA.angin);
       for (let n = 0; n < 7; n++) { const f = n / 7, g2 = (n + 1) / 7, t = (v) => [px + s.angin[0] * Math.cos(turun) * 1.6 * v, py - .28 - Math.sin(turun) * 1.6 * v, pz + s.angin[1] * Math.cos(turun) * 1.6 * v]; ruas.push(...t(f), ...t(g2), ...jingga, 1, 1, Math.max(1.5, .58 * (1 - (f + g2) / 2) * skala)); }
     }
     ruasAngin(s, dt, ruas);
     alat.garis(m, L, T, ruas);
-    gambarTanda(s, m, mata, air, tuju);
+    gambarTanda(s, m, mata, air);
   }
 
   // ---------- Meteran dan huruf mata angin ----------
-  function gambarTanda(s, m, mata, air, tuju) {
+  function gambarTanda(s, m, mata, air) {
     g.clearRect(0, 0, L, T); g.lineJoin = "round"; g.textBaseline = "middle";
     const tulis = (teks, x, y) => { g.strokeText(teks, x, y); g.fillText(teks, x, y); };
     g.font = '700 16px "Sofia Sans", sans-serif'; g.textAlign = "center"; g.strokeStyle = WARNA.malam; g.lineWidth = 4; g.fillStyle = WARNA.tinta2;
@@ -187,25 +225,57 @@ function buatLaut3D(kanvas, tanda) {
     if (!tuju.ada) { g.fillStyle = WARNA.tinta; g.textAlign = "center"; g.font = '600 18px "Sofia Sans", sans-serif'; g.strokeStyle = WARNA.malam; tulis("Data gelombang pada jam ini hilang", L / 2, 40); }
   }
 
-  // ---------- Ukuran, kendali, dan pemulihan ----------
-  function ukur() {
-    const lama = L < 700; dpr = Math.min(devicePixelRatio || 1, 2);
-    L = kanvas.clientWidth; T = kanvas.clientHeight;
-    for (const k of [kanvas, tanda]) { k.width = L * dpr; k.height = T * dpr; }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (L && (!alat || lama !== L < 700)) siapkan();
-    const banyak = L < 700 ? 90 : 190;                                   // dibuat ulang hanya bila jumlahnya berubah, supaya angin tidak melompat saat layar berubah ukuran
-    if (hembusan.length !== banyak) hembusan = Array.from({ length: banyak }, () => ({ x: (Math.random() * 2 - 1) * KOTAK, z: (Math.random() * 2 - 1) * KOTAK, y: 1.5 + Math.random() * 13, s: .6 + Math.random() * .8 }));
+  // ---------- Gerakan ----------
+  // "dari" = arah datang dalam derajat dari utara
+  const kini = { tinggi: 0, periode: 10, angin: 0, dariOmbak: 0, dariAngin: 0 }, tuju = { ...kini, ada: true };
+  let fase = Math.PI / 2, jalan = true, terlihat = true, bingkai = 0, sebelum = 0, cadangan = 0;
+  const bergerak = () => jalan && terlihat && alat;
+  function putaran(t) {
+    bingkai = 0; if (!bergerak()) return;
+    const lewat = Math.max(0, (t - sebelum) / 1000), dt = Math.min(.05, lewat); sebelum = t;
+    dekatkan(kini, tuju, lewat); fase += dt * 2 * Math.PI / kini.periode;      // gerak sesuai periode aslinya
+    gambar(dt); bingkai = requestAnimationFrame(putaran);
   }
-  const laut3D = {
-    ukur, gambar, rusak: false,
-    atur(naik) { kamera.naik = naik; if (naik) kamera.tunduk = 4; else Object.assign(kamera, { putar: 0, tunduk: 10 }); },
-    // Saat naik ke buoy, pandangan dimulai ke arah datangnya gelombang
-    hadapi(derajat) { kamera.putar = derajat; },
-    putar(dx, dy) { kamera.putar += kamera.naik ? -dx * .6 : dx; kamera.tunduk = kamera.naik ? jepit(kamera.tunduk - dy * .6, -25, 35) : jepit(kamera.tunduk + dy, 3, 75); },
-    saatRusak: () => {}, saatPulih: () => {},
+  function nyalakan() { if (!bingkai && bergerak()) { sebelum = performance.now(); bingkai = requestAnimationFrame(putaran); } }
+  // Pastikan gambar berakhir tepat di nilai datanya, juga saat browser menahan animasi
+  function tepatkan() { for (const n of Object.keys(kini)) kini[n] = tuju[n]; gambar(); }
+  const seadanya = () => { if (!bingkai) gambar(); };                    // saat bergerak, bingkai berikutnya sudah membawa perubahannya
+
+  kanvas.addEventListener("webglcontextlost", e => { e.preventDefault(); alat = diminta = null; kabar("rusak"); });
+  kanvas.addEventListener("webglcontextrestored", () => kabar("pulih"));
+
+  // ---------- Perintah dari halaman ----------
+  return {
+    ukuran(lebar, tinggi, rasio) {
+      L = lebar; T = tinggi; dpr = rasio;
+      for (const k of [kanvas, tanda]) { k.width = L * dpr; k.height = T * dpr; }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (L && diminta !== L < 700) { diminta = L < 700; siapkan(diminta).catch(e => { console.error(e); kabar("rusak"); }); }
+      const banyak = L < 700 ? 90 : 190;                                 // dibuat ulang hanya bila jumlahnya berubah, supaya angin tidak melompat saat layar berubah ukuran
+      if (hembusan.length !== banyak) hembusan = Array.from({ length: banyak }, () => ({ x: (Math.random() * 2 - 1) * KOTAK, z: (Math.random() * 2 - 1) * KOTAK, y: 1.5 + Math.random() * 13, s: .6 + Math.random() * .8 }));
+      gambar();
+    },
+    data(nilai, langsung) {
+      Object.assign(tuju, nilai); clearTimeout(cadangan);
+      if (!jalan) fase = Math.PI / 2;
+      if (langsung || !jalan) tepatkan(); else cadangan = setTimeout(tepatkan, 900);
+    },
+    gerak(ya) { jalan = ya; if (jalan) nyalakan(); else tepatkan(); },
+    terlihat(ya) { terlihat = ya; nyalakan(); },
+    pandang(naik) {                                                      // saat naik ke buoy, pandangan dimulai ke arah datangnya gelombang
+      kamera.naik = naik; Object.assign(kamera, naik ? { putar: kini.dariOmbak, tunduk: 4 } : { putar: 0, tunduk: 10 }); seadanya();
+    },
+    putar(dx, dy) {
+      kamera.putar += kamera.naik ? -dx * .6 : dx; kamera.tunduk = kamera.naik ? jepit(kamera.tunduk - dy * .6, -25, 35) : jepit(kamera.tunduk + dy, 3, 75); seadanya();
+    },
   };
-  kanvas.addEventListener("webglcontextlost", e => { e.preventDefault(); alat = null; laut3D.saatRusak(); });
-  kanvas.addEventListener("webglcontextrestored", () => { siapkan(); laut3D.saatPulih(); });
-  return laut3D;
+}
+
+if (DI_PEKERJA) {
+  let mesin = null;
+  onmessage = ({ data: [nama, ...isi] }) => {
+    if (nama !== "mulai") return mesin?.[nama](...isi);
+    mesin = mesinLaut(...isi, k => postMessage(k)); if (!mesin) postMessage("rusak");
+  };
+  postMessage(typeof WebGL2RenderingContext === "undefined" || typeof requestAnimationFrame === "undefined" ? "tidak bisa" : "bisa");
 }

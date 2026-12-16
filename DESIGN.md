@@ -34,7 +34,7 @@ Semua visual memakai tanda yang sama, baik yang digambar di canvas, SVG, maupun 
 | 3D hanya bila sumbu ketiganya berisi data | Laut 3D menambah arah datang gelombang dan angin; awan 3D menambah periode, yang memisahkan swell dari gelombang setempat. Tampilan samping tetap tersedia untuk membaca tingginya |
 | Gerakan terus-menerus hanya di ilustrasi laut, aliran peta, dan ayunan pelan awan 3D | Di laut dan peta, geraknya adalah datanya (periode gelombang, kecepatan angin). Di awan 3D, ayunan membuat kedalamannya terbaca dan berhenti begitu pengunjung memutarnya. Ada tombol untuk menghentikan semuanya |
 
-Nilai warna disimpan di dua tempat yang harus sama: `WARNA` di `site/hitung.js` dan `:root` di `site/style.css`.
+Nilai warna disimpan di dua tempat yang harus sama: `WARNA` di `site/dasar.js` dan `:root` di `site/style.css`.
 
 ## Huruf
 
@@ -65,7 +65,13 @@ Urutan tiap bagian selalu sama: judul di kiri dan penjelasan di kanan, kendali, 
 - Sekadar menggulir tidak boleh mengubah nilai penggeser, dan seluruh jalur penggeser bisa diseret (`site/sentuh.js`).
 - Efek hover hanya untuk tetikus. Di layar sentuh, tombol bereaksi saat ditekan: mengecil sedikit dan menjadi lebih terang.
 - Saat HP mendatar, visual yang bisa diputar tidak lebih tinggi dari layar, dan isi halaman tetap di luar lekukan kamera.
-- Grafik digambar bergiliran sesudah halaman terbuka, bukan sekaligus.
+
+## Kecepatan
+
+- Isi awal pembuka ditulis langsung di `index.html`, jadi tulisan dan angkanya tampil sebelum kodenya selesai dimuat. Bila data berubah, isi awal ini ikut diperbarui.
+- Bagian di bawah pembuka baru dimuat saat didekati (`site/muat.js`), satu per satu, dan ruangnya sudah dipesan supaya halaman tidak bergeser.
+- Laut 3D digambar di web worker. Browser lama menggambarnya di halaman seperti biasa.
+- Hitungan yang berat memakai `malas()`: baru dijalankan saat pertama kali diperlukan.
 
 ## Gerakan di grafik
 

@@ -155,7 +155,7 @@ input[type="range"], #laut-wadah.putar, .peta, .lanskap canvas, #ruang, #tebak-l
 .pemutar { padding: 0 var(--tepi) 1.5rem; }
 .pemutar .kendali { margin-top: .25rem; }
 .geser { position: relative; margin-top: 1.1rem; }
-.geser canvas { display: block; width: 100%; height: 92px; }
+.geser svg { display: block; width: 100%; height: 92px; }
 .geser input {
   position: absolute; inset: 0 0 auto 0; width: 100%; height: 92px; margin: 0;
   background: transparent; -webkit-appearance: none; appearance: none; cursor: ew-resize;
@@ -177,6 +177,7 @@ input[type="range"], #laut-wadah.putar, .peta, .lanskap canvas, #ruang, #tebak-l
    Urutannya selalu sama: judul dan penjelasan, kendali, legenda, grafik, lalu artinya. */
 section { padding: clamp(3.5rem, 7vw, 6rem) var(--tepi) 0; }
 main > section:not(.penuh) { scroll-margin-top: -2.5rem; }
+main > section { content-visibility: auto; contain-intrinsic-size: auto 1400px; }      /* yang belum terlihat ditata belakangan, dicicil oleh muat.js */
 section > * { max-width: 100rem; margin-inline: auto; }
 .kepala-bagian { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: .9rem 4rem; align-items: start; }
 .kepala-bagian p { max-width: 42rem; font-size: var(--t-besar); line-height: 1.5; }
@@ -186,10 +187,16 @@ section > * { max-width: 100rem; margin-inline: auto; }
 .teks li { margin-top: .35rem; }
 .jeda { margin-top: 4rem; }
 .arti { margin-top: 1rem; max-width: 44rem; }
+.jari { display: none; }
+@media (pointer: coarse) { .tetikus { display: none; } .jari { display: inline; } }
 .catatan, .petunjuk { margin-top: .75rem; max-width: 62rem; font-size: var(--t-kecil); line-height: 1.45; color: var(--tinta-2); }
 .arti.lebar, section > .petunjuk { max-width: 100rem; padding-right: calc(100% - 62rem); }      /* rata kiri dengan grafiknya, tetapi barisnya tidak terlalu panjang untuk dibaca */
 
 .grafik { position: relative; margin-top: var(--jarak); width: 100%; }
+/* Ruangnya sudah dipesan sebelum grafiknya datang, jadi halaman tidak bergeser */
+.grafik:empty { display: grid; place-content: center; color: var(--tinta-2); font-size: var(--t-kecil); }
+.grafik:empty::before { content: "Memuat grafik"; }
+.grafik[data-gagal]:empty::before, [data-gagal] .grafik:empty::before, [data-gagal]:not(.grafik)::before { content: "Bagian ini gagal dimuat. Periksa koneksi internet; halaman akan mencobanya lagi."; }
 .lapisan { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tinggi { height: 540px; }
 .sedang { height: 450px; }
@@ -262,11 +269,12 @@ section > * { max-width: 100rem; margin-inline: auto; }
 .kendali #arah-nama { min-width: 7rem; }
 
 /* Poster harian */
-#poster { display: block; width: 100%; margin-top: var(--jarak); cursor: pointer; }
+#poster { display: block; width: 100%; height: calc(34px + (min(100vw - 2 * var(--tepi), 100rem) - 52px) * .4917); margin-top: var(--jarak); cursor: pointer; }      /* tinggi yang sama dengan hitungan di poster.js */
 
 /* Saring sendiri */
 .saringan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 4rem; margin-top: 1.5rem; }
 .saringan.tiga { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2.5rem; margin-top: var(--jarak); }
+.saringan:empty { min-height: 15rem; }
 .saring-kepala { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .saring-kepala h3 { font-size: 1.5rem; }
 .saring-kepala button { margin-left: auto; padding-inline: .75rem; }
@@ -328,6 +336,7 @@ footer p { max-width: 100rem; margin-inline: auto; }
   .dua { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .saringan.tiga, .tebak { grid-template-columns: minmax(0, 1fr); }
   .tebak { gap: 1.5rem; }
+  .saringan.tiga:empty { min-height: 48rem; }
 }
 /* Pilihan bulan: musim dan bulan sebaris di layar lebar, dua baris di tablet, dan bulannya menjadi dua kali enam bila masih tidak muat */
 #bulan { display: flex; gap: .6rem 1.25rem; }
@@ -342,6 +351,7 @@ footer p { max-width: 100rem; margin-inline: auto; }
   .dua-belas { display: grid; grid-template-columns: repeat(6, 1fr); }
   .dua-belas button:nth-child(7) { box-shadow: none; }
   .menu { gap: 1.4rem; }
+  #poster { height: calc(34px + (100vw - 2 * var(--tepi) - 38px) * 2.9); }
 }
 
 /* ---------- HP: tiap gugus selebar layar dan tombolnya sama lebar, jadi tidak ada yang tersisa sendiri di baris baru ---------- */
@@ -368,6 +378,7 @@ footer p { max-width: 100rem; margin-inline: auto; }
   .lanskap canvas { height: 380px; }
   .mawar, .saringan, .hasil { grid-template-columns: minmax(0, 1fr); }
   .hasil { gap: .75rem; }
+  #saring-pilihan:empty { min-height: 31.5rem; }
   .hasil p { display: grid; grid-template-columns: 8.5rem 1fr; align-items: center; }
   .hasil strong { font-size: 2.6rem; }
   #laut-wadah { height: 360px; }

@@ -24,13 +24,24 @@ const tiga = {
     return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) / 2 * L, (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2 * T, w];
   },
 
-  program(gl, titik, piksel) {
+  // Meminta kartu grafis menyiapkan beberapa program sekaligus, lalu menunggu tanpa menahan halaman
+  async program(gl, daftar) {
+    const isi = daftar.map(([titik, piksel]) => tiga.kompilasi(gl, titik, piksel)), cek = gl.getExtension("KHR_parallel_shader_compile");
+    do await jeda(cek ? 8 : 0); while (cek && !gl.isContextLost() && !isi.every(p => gl.getProgramParameter(p, cek.COMPLETION_STATUS_KHR)));
+    const hasil = [];
+    for (const p of isi) { hasil.push(tiga.baca(gl, p)); await jeda(); }
+    return hasil;
+  },
+  kompilasi(gl, titik, piksel) {
     const p = gl.createProgram();
     for (const [jenis, isi] of [[gl.VERTEX_SHADER, titik], [gl.FRAGMENT_SHADER, piksel]]) {
       const s = gl.createShader(jenis);
       gl.shaderSource(s, "#version 300 es\nprecision highp float;\n" + isi); gl.compileShader(s); gl.attachShader(p, s);
     }
     gl.linkProgram(p);
+    return p;
+  },
+  baca(gl, p) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error([gl.getProgramInfoLog(p), ...gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s))].join("\n"));
     const u = {};
     for (let k = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; k >= 0; k--) { const { name } = gl.getActiveUniform(p, k); u[name] = gl.getUniformLocation(p, name); }
@@ -40,8 +51,7 @@ const tiga = {
 
   // ---------- Garis dengan tebal tetap dalam piksel (garis bawaan WebGL selalu setebal 1 piksel) ----------
   // Satu ruas = 12 angka: titik awal (3), titik akhir (3), warna (3), kepekatan awal, kepekatan akhir, tebal
-  garis(gl) {
-    const pr = tiga.program(gl, `
+  GARIS: [`
       in vec2 q; in vec3 a, b, warna, sifat; uniform mat4 m; uniform vec2 layar;
       out vec4 c; out float jauh; flat out float tebal;
       void main() {
@@ -58,7 +68,8 @@ const tiga = {
         c = vec4(warna, mix(sifat.x, sifat.y, q.x)); gl_Position = t;
       }`, `
       in vec4 c; in float jauh; flat in float tebal; out vec4 o;
-      void main() { o = vec4(c.rgb, c.a * clamp(tebal * .5 + .5 - abs(jauh), 0., 1.)); }`);
+      void main() { o = vec4(c.rgb, c.a * clamp(tebal * .5 + .5 - abs(jauh), 0., 1.)); }`],
+  garis(gl, pr) {                                                        // pr: program dari tiga.GARIS
     const vao = gl.createVertexArray(), sudut = gl.createBuffer(), isi = gl.createBuffer();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, sudut); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);

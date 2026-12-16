@@ -24,11 +24,11 @@
   const batas = (D, k) => D.min + k * D.lebar;
   const ribuan = v => v.toLocaleString("id-ID");
 
-  const CONTOH = {
-    lemah: { teks: "Gelombang tinggi, angin lemah", tinggi: [4, 8.5], angin: [0, 8] },
-    swell: { teks: "Swell musim dingin", periode: [12, 24], bulan: [11, 0, 1] },
-    panas: { teks: "Swell musim panas", periode: [12, 24], bulan: [5, 6, 7] },
-    tenang: { teks: "Laut tenang", tinggi: [0, 1.25] },
+  const CONTOH = {                                          // tombolnya ada di index.html
+    lemah: { tinggi: [4, 8.5], angin: [0, 8] },
+    swell: { periode: [12, 24], bulan: [11, 0, 1] },
+    panas: { periode: [12, 24], bulan: [5, 6, 7] },
+    tenang: { tinggi: [0, 1.25] },
   };
 
   // ---------- Menyaring ----------
@@ -251,11 +251,7 @@
     }
     perbarui();
   }
-  Object.entries(CONTOH).forEach(([id, c]) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = c.teks; b.dataset.contoh = id;
-    b.addEventListener("click", () => pakai(c)); el("contoh").append(b);
-  });
+  el("contoh").addEventListener("click", e => { if (e.target.dataset.contoh) pakai(CONTOH[e.target.dataset.contoh]); });
   el("s-hapus").addEventListener("click", () => pakai({}));
   el("s-lihat").addEventListener("click", () => { const idx = jamCocok(); pilih.ubah(idx[Math.floor(Math.random() * idx.length)]); keLaut(); });
 
