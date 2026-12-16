@@ -86,6 +86,15 @@
     g.globalAlpha = 1;
   }
 
+  // ---------- Urutan menggambar ----------
+  // Menggambar semua grafik sekaligus membuat halaman di HP membeku beberapa detik. Karena itu tiap grafik digambar bergiliran
+  // dengan jeda, supaya halaman tetap bisa digulir. Kalau kendalinya disentuh lebih dulu, grafiknya digambar saat itu juga.
+  const giliran = [];
+  function bergilir(gambar) {
+    let sudah = false; const siapkan = () => { if (!sudah) { sudah = true; gambar(); } };
+    giliran.push(siapkan); return siapkan;
+  }
+
   // ---------- 1. Lima tahun: gelombang dan angin, dua panel dengan satu sumbu waktu ----------
   const G_WAKTU = el("g-waktu");
   const AWAL = iso[0], AKHIR = "2025-01-01T00:00";
@@ -120,20 +129,23 @@
     }), KONFIG);
   }
   const rapikan = v => new Date(typeof v === "number" ? v : Date.parse(String(v).replace(" ", "T").slice(0, 19) + (String(v).length > 10 ? "Z" : "T00:00Z"))).toISOString().slice(0, 16);
-  gambarWaktu();
-  G_WAKTU.on("plotly_relayout", e => {
-    if (e["xaxis.range[0]"]) rentang = [rapikan(e["xaxis.range[0]"]), rapikan(e["xaxis.range[1]"])];
-    else if (e["xaxis.range"]) rentang = e["xaxis.range"].map(rapikan);
-    else return;
-    tekan(el("rentang"), () => false); gambarWaktu();
-  });
-  G_WAKTU.on("plotly_doubleclick", () => { aturTahun("semua"); return false; });
-  G_WAKTU.on("plotly_click", e => {
-    const x = String(e.points[0].x).replace(" ", "T");
-    const i = x.length > 10 ? indeksJam(x.slice(0, 16)) : indeksJam(x + "T12:00");
-    pilih.ubah(i); keLaut();
+  const siapkanWaktu = bergilir(() => {
+    gambarWaktu();
+    G_WAKTU.on("plotly_relayout", e => {
+      if (e["xaxis.range[0]"]) rentang = [rapikan(e["xaxis.range[0]"]), rapikan(e["xaxis.range[1]"])];
+      else if (e["xaxis.range"]) rentang = e["xaxis.range"].map(rapikan);
+      else return;
+      tekan(el("rentang"), () => false); gambarWaktu();
+    });
+    G_WAKTU.on("plotly_doubleclick", () => { aturTahun("semua"); return false; });
+    G_WAKTU.on("plotly_click", e => {
+      const x = String(e.points[0].x).replace(" ", "T");
+      const i = x.length > 10 ? indeksJam(x.slice(0, 16)) : indeksJam(x + "T12:00");
+      pilih.ubah(i); keLaut();
+    });
   });
   function aturTahun(y) {
+    siapkanWaktu();
     rentang = y === "semua" ? [AWAL, AKHIR] : [`${y}-01-01T00:00`, `${+y + 1}-01-01T00:00`];
     tekan(el("rentang"), b => b.dataset.tahun === y); gambarWaktu();
   }
@@ -173,7 +185,7 @@
     const bentuk = hitungBentuk(idx), { n, ukuran, periode } = bentuk, isi = [...n.keys()].filter(k => n[k]);
     const i = pilih.i; jamBisa = idx.includes(i) ? i : null; pindahBulan.batal(); bentukKini = bentuk;
     Plotly.react(G_SEBAR, [
-      { x: isi.map(pusatX), y: isi.map(pusatY), customdata: isi.map(k => [n[k].toLocaleString("id-ID"), angka(periode[k], 1)]), mode: "markers",
+      { x: isi.map(pusatX), y: isi.map(pusatY), customdata: isi.map(k => [angka(n[k], 0), angka(periode[k], 1)]), mode: "markers",
         marker: { opacity: 1, size: isi.map(k => ukuran[k]), color: isi.map(k => periode[k]), colorscale: SKALA_PERIODE, cmin: 6, cmax: 18, line: { width: 0 },
           colorbar: { title: { text: "Periode (detik)", side: "right", font: { size: 14, color: C.tinta2 } }, thickness: 6, outlinewidth: 0, tickfont: { size: 14, color: C.tinta2 }, len: .9, tickvals: [6, 9, 12, 15, 18] } },
         hovertemplate: "Angin sekitar %{x:.1f} m/s<br>Gelombang sekitar %{y:.1f} m<br>Periode rata-rata %{customdata[1]} detik<br>%{customdata[0]} jam<extra></extra>" },
@@ -190,6 +202,7 @@
     return `rgb(${w.map((x, n) => Math.round(x + (u[n] - x) * f)).join()})`;
   }
   function keBulan(k) {
+    siapkanSebar();
     const awal = bentukKini; bulanPilih = k;
     if (!gerak.jalan) return gambarSebar();
     const { idx } = ringkasPilihan(k), akhir = hitungBentuk(idx), jam = idx.includes(pilih.i) ? pilih.i : null;
@@ -234,8 +247,10 @@
     }), KONFIG);
   }
   el("bulan").addEventListener("click", e => { if (e.target.dataset.k) { berhentiBulan(); keBulan(+e.target.dataset.k); } });
-  gambarSebar(); lapisanSebar = lapisan(G_SEBAR);
-  el("g-bulan").on("plotly_click", e => { berhentiBulan(); keBulan(3 + BULAN.indexOf(e.points[0].x)); });
+  const siapkanSebar = bergilir(() => {
+    gambarSebar(); lapisanSebar = lapisan(G_SEBAR);
+    el("g-bulan").on("plotly_click", e => { berhentiBulan(); keBulan(3 + BULAN.indexOf(e.points[0].x)); });
+  });
 
   // ---------- 3. Kejadian gelombang tinggi: satu garis tegak dari batas 4 m sampai puncaknya ----------
   let kPilih = kejadian.findIndex(k => k.i === MOMEN.rekor);
@@ -323,6 +338,7 @@
   }
   tombolKejadian.addEventListener("click", () => {
     if (putarKejadian) return berhentiKejadian();
+    siapkanKejadian();
     const p = kejadian[kPilih].i, a = Math.max(0, p - 72), b = Math.min(N - 1, p + 72);
     Plotly.relayout(G_ANATOMI, { shapes: [], annotations: [] });
     tombolKejadian.textContent = "Berhenti"; putarKejadian = {}; lukisKejadian(a);
@@ -337,9 +353,12 @@
     };
     putarKejadian.bingkai = requestAnimationFrame(langkah); putarKejadian.pasti = setTimeout(berhentiKejadian, LAMA_KEJADIAN + 500);
   });
-  gambarKejadian(); lapisanAnatomi = lapisan(G_ANATOMI);
-  el("g-kejadian").on("plotly_click", e => { const c = e.points[0].customdata; if (c) { kPilih = c[0]; gambarKejadian(); } });
-  pilihan.addEventListener("change", () => { kPilih = +pilihan.value; gambarKejadian(); });
+  const siapkanKejadian = bergilir(() => {
+    gambarKejadian(); lapisanAnatomi = lapisan(G_ANATOMI);
+    el("g-kejadian").on("plotly_click", e => { const c = e.points[0].customdata; if (c) { kPilih = c[0]; gambarKejadian(); } });
+  });
+  pilihan.value = kPilih;
+  pilihan.addEventListener("change", () => { kPilih = +pilihan.value; siapkanKejadian(); gambarKejadian(); });
   el("ke-laut").addEventListener("click", () => { pilih.ubah(kejadian[kPilih].i); keLaut(); });
 
   // ---------- 4. Tren ----------
@@ -366,15 +385,15 @@
   }
   let antre = 0, tetap = 0;
   inputW.addEventListener("input", () => {
-    geserWindow.batal(); cancelAnimationFrame(antre); clearTimeout(tetap);
+    siapkanMA(); geserWindow.batal(); cancelAnimationFrame(antre); clearTimeout(tetap);
     antre = requestAnimationFrame(lukisMA); tetap = setTimeout(gambarMA, 200);
   });
   // Tombol ukuran: window bergeser melewati semua ukuran di antaranya, jadi setiap bentuk yang lewat adalah hasil hitungan, bukan karangan
   document.querySelectorAll("[data-window]").forEach(b => b.addEventListener("click", () => {
-    const awal = +inputW.value, akhir = +b.dataset.window; clearTimeout(tetap);
+    siapkanMA(); const awal = +inputW.value, akhir = +b.dataset.window; clearTimeout(tetap);
     geserWindow.mulai(awal === akhir ? 0 : 1500, p => { inputW.value = Math.round(awal * (akhir / awal) ** p); lukisMA(); }, () => { inputW.value = akhir; gambarMA(); });
   }));
-  gambarMA(); lapisanMA = lapisan(G_MA);
+  const siapkanMA = bergilir(() => { gambarMA(); lapisanMA = lapisan(G_MA); });
 
   const ARTI_MODEL = {
     linear: "Garis lurus hampir tidak menjelaskan apa pun, karena naik turunnya musim saling meniadakan.",
@@ -402,7 +421,7 @@
   }
   el("model").addEventListener("click", e => {
     if (!e.target.dataset.model || e.target.dataset.model === modelPilih) return;
-    const awal = modelKini, akhir = nilaiModel(modelPilih = e.target.dataset.model); jelaskanModel();
+    siapkanModel(); const awal = modelKini, akhir = nilaiModel(modelPilih = e.target.dataset.model); jelaskanModel();
     pindahModel.mulai(900, p => {                                        // garisnya melengkung ke model baru, dan selisihnya ikut memendek atau memanjang
       const [garis, diBulan] = modelKini = awal.map((arr, n) => arr.map((v, k) => v + (akhir[n][k] - v) * p)), { g, x, y } = lapisanModel.mulai();
       lapisanModel.sembunyikan([0, 2, 3, 4]);
@@ -411,18 +430,22 @@
       lukisBercahaya(g, garis.map((v, k) => [x(KURVA_MS[k]), y(v)]), C.gelombang, TERANG.gelombang);
     }, gambarModel);
   });
-  gambarModel(); lapisanModel = lapisan(G_MODEL);
+  const siapkanModel = bergilir(() => { gambarModel(); lapisanModel = lapisan(G_MODEL); });
 
   // ---------- Jam terpilih ikut tampil di grafik (ditunda sebentar supaya geseran tetap lancar) ----------
   let tunda = 0, tundaUkur = 0;
   pilih.saatBerubah(i => {
     clearTimeout(tunda);
     tunda = setTimeout(() => {
+      siapkanWaktu(); siapkanSebar();
       Plotly.relayout(G_WAKTU, { shapes: [garisJam(i)] });
       gambarSebar();
     }, 180);
   });
   let lebarLama = innerWidth;                                            // di HP, tinggi layar berubah tiap kali bilah alamat muncul; itu tidak perlu menghentikan pemutaran
-  addEventListener("resize", () => { if (innerWidth === lebarLama) return; lebarLama = innerWidth; clearTimeout(tundaUkur); tundaUkur = setTimeout(() => { gambarSebar(); gambarAnatomi(kejadian[kPilih]); }, 200); });
+  addEventListener("resize", () => { if (innerWidth === lebarLama) return; lebarLama = innerWidth; clearTimeout(tundaUkur); tundaUkur = setTimeout(() => { siapkanSebar(); siapkanKejadian(); gambarSebar(); gambarAnatomi(kejadian[kPilih]); }, 200); });
   gerak.saatBerubah(() => { if (!gerak.jalan) { berhentiKejadian(); berhentiBulan(); } });
+
+  const berikutnya = () => { giliran.shift()(); if (giliran.length) setTimeout(berikutnya, 30); };
+  setTimeout(berikutnya, 30);
 })();

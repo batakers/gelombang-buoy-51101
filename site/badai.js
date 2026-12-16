@@ -256,7 +256,7 @@
     const dpr = Math.min(devicePixelRatio || 1, 2);
     L = peta.clientWidth; T = peta.clientHeight;
     for (const [n, k] of Object.entries(K)) { k.width = L * dpr; k.height = T * dpr; G[n].setTransform(dpr, 0, 0, dpr, 0, 0); }
-    if (L > 1000) { R = T * .8; CX = L * .68; CY = T * .52; } else { R = Math.max(L * .86, T * .72); CX = L * .5; CY = T * .52; }
+    if (L > 1000) { R = T * .8; CX = L * .68; CY = T * .52; } else { R = Math.max(Math.min(L * .86, T * 1.15), T * .72); CX = L * .5; CY = T * .52; }
     putarBola(); gambarGaris();
   }
   function putarBola() {

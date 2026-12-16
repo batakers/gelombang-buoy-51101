@@ -22,7 +22,7 @@
   const jamMirip = i => lengkap.filter(j => Math.abs(wspd[j] - wspd[i]) <= .5);
 
   // ---------- Gelombang yang bisa ditarik ----------
-  const L = 420, T = 300, PX = 26, AIR = 178, XB = 150;     // ukuran gambar; 26 piksel = 1 meter; XB = letak buoy
+  const L = 420, T = 300, PX = 26, AIR = 178, XB = 150, XT = 360;     // ukuran gambar; 26 piksel = 1 meter; XB = letak buoy, XT = letak titik yang ditarik
   const PUNCAK = x => Math.cos((x - XB) / L * 4 * Math.PI);  // 1 di puncak, -1 di lembah; puncaknya tepat di buoy
   function ombak(tinggi, turun = 0, geser = 0) {
     let d = "";
@@ -61,11 +61,12 @@
   function gambarLaut() {
     const t = +input.value, asli = wvht[soal[ke]];
     if (tahap === "tebak") {
-      const atas = AIR - t / 2 * PX, bawah = AIR + t / 2 * PX, x = 345;
+      const atas = AIR - t / 2 * PX, bawah = AIR + t / 2 * PX, x = XT, r = 11 * T / (papan.clientHeight || T);      // 22 piksel di layar, sama dengan titik penggeser
       papan.replaceChildren(
         ...air(t), buoy(t),
-        svg("path", { d: `M${x} ${atas}V${bawah}M${x - 9} ${atas}h18M${x - 9} ${bawah}h18`, stroke: WARNA.tinta, "stroke-width": 2 }),
-        svg("text", { x: x + 14, y: atas - 8, "text-anchor": "middle", class: "t-penanda" }, angka(t, 1) + " m"),
+        svg("path", { d: `M${x} ${atas}V${bawah}M${x - 9} ${bawah}h18`, stroke: WARNA.tinta, "stroke-width": 2 }),
+        svg("circle", { cx: x, cy: atas, r, fill: WARNA.tinta }),
+        svg("text", { x, y: atas - r - 9, "text-anchor": "middle", class: "t-penanda" }, angka(t, 1) + " m"),
       );
     } else {
       papan.replaceChildren(                                // garis titik-titik = tebakan, gelombang penuh = yang sebenarnya
@@ -114,7 +115,7 @@
     tombol.textContent = "Kunci tebakan";
     el("tebak-ke").textContent = `Soal ${ke + 1} dari ${JUMLAH}`;
     el("tebak-soal").textContent = `Bulan ${BULAN_PENUH[bulanKe[i]]}, angin ${angka(wspd[i], 1)} m/s dari ${namaArah(wdir[i])}. Setinggi apa gelombangnya?`;
-    el("tebak-hasil").textContent = "Tarik ombaknya naik atau turun, atau geser pengaturnya, lalu kunci tebakan.";
+    el("tebak-hasil").textContent = "Tarik titik putihnya naik atau turun, atau geser pengaturnya, lalu kunci tebakan.";
     gambar();
   }
   function buka() {
@@ -146,20 +147,31 @@
   input.addEventListener("input", gambar);
   lihat.addEventListener("click", () => { pilih.ubah(soal[ke]); keLaut(); });
 
-  // Tarik langsung di gambar: puncak gelombang mengikuti kursor atau jari
-  let tarik = false;
+  // Tarik langsung di gambar: puncak gelombang mengikuti kursor atau jari. Jari harus mulai di titik putih atau di buoynya;
+  // usapan dari tempat lain tetap menggulir halaman, dan ketukan biasa memindahkan puncaknya ke situ.
+  let tarik = false, ketuk = null, beda = 0;               // beda: jarak jari dari puncak saat mulai menarik, supaya ombaknya tidak melompat
+  const letak = e => { const r = papan.getBoundingClientRect(), s = T / r.height; return [(e.clientX - r.left - r.width / 2) * s + L / 2, (e.clientY - r.top) * s]; };
+  const puncak = () => AIR - input.value / 2 * PX;
+  function dipegang(e) {
+    const [x, y] = letak(e), p = puncak();
+    return Math.hypot(x - XT, y - p) < 48 || (Math.abs(x - XB) < 48 && y > p - 4 * PX && y < p + PX);
+  }
   function ikuti(e) {
-    const r = papan.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * T;
-    input.value = Math.max(+input.min, Math.min(+input.max, (AIR - y) * 2 / PX));
+    input.value = Math.max(+input.min, Math.min(+input.max, (AIR - letak(e)[1] + beda) * 2 / PX));
     gambar();
   }
+  papan.addEventListener("touchstart", e => { if (tahap === "tebak" && e.touches.length === 1 && dipegang(e.touches[0])) e.preventDefault(); }, { passive: false });
   papan.addEventListener("pointerdown", e => {
-    if (tahap !== "tebak") return;
+    if (tahap !== "tebak" || !e.isPrimary) return;
+    const jari = e.pointerType === "touch"; beda = 0;
+    if (jari && !dipegang(e)) { ketuk = [e.clientX, e.clientY]; return; }
+    if (jari) beda = letak(e)[1] - puncak();
     tarik = true; papan.setPointerCapture(e.pointerId); ikuti(e);
   });
   papan.addEventListener("pointermove", e => { if (tarik) ikuti(e); });
-  ["pointerup", "pointercancel"].forEach(n => papan.addEventListener(n, () => { tarik = false; }));
-  addEventListener("resize", gambarSebaran);
+  papan.addEventListener("pointerup", e => { if (ketuk && Math.hypot(e.clientX - ketuk[0], e.clientY - ketuk[1]) < 10) ikuti(e); tarik = false; ketuk = null; });
+  papan.addEventListener("pointercancel", () => { tarik = false; ketuk = null; });
+  addEventListener("resize", gambar);
 
   acakSoal(); tampilkanSoal();
 })();

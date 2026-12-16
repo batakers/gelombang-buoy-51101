@@ -59,6 +59,14 @@ Angka selebar sama (tabular) hanya dipakai bila angkanya berubah di tempat atau 
 
 Urutan tiap bagian selalu sama: judul di kiri dan penjelasan di kanan, kendali, legenda, grafik, lalu artinya. Legenda selalu di atas grafiknya. Di HP, tiap pilihan selebar layar dan label kendalinya sejajar dalam satu kolom.
 
+## Layar sentuh
+
+- Usapan tegak selalu menggulir halaman, dari visual mana pun jari mulai. Hanya titik putih dan buoy di bagian "Tebak" yang menahannya.
+- Sekadar menggulir tidak boleh mengubah nilai penggeser, dan seluruh jalur penggeser bisa diseret (`site/sentuh.js`).
+- Efek hover hanya untuk tetikus. Di layar sentuh, tombol bereaksi saat ditekan: mengecil sedikit dan menjadi lebih terang.
+- Saat HP mendatar, visual yang bisa diputar tidak lebih tinggi dari layar, dan isi halaman tetap di luar lekukan kamera.
+- Grafik digambar bergiliran sesudah halaman terbuka, bukan sekaligus.
+
 ## Gerakan di grafik
 
 Grafik bergerak hanya saat pengunjung menekan sesuatu, dan setiap bingkainya tetap berisi data atau hasil hitungan:

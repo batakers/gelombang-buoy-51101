@@ -19,7 +19,8 @@ const bulanKe = waktu.map(t => t.getUTCMonth());          // 0 = Januari
 const indeksJam = teks => Math.round((Date.parse(teks + "Z") - MULAI) / JAM);
 
 // ---------- Format Indonesia ----------
-const angka = (v, d = 1) => v.toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+const FORMAT = [0, 1, 2, 3].map(d => new Intl.NumberFormat("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d }));      // dibuat sekali; toLocaleString membuatnya lagi di tiap panggilan dan itu lambat di HP
+const angka = (v, d = 1) => FORMAT[d].format(v);
 const tanggal = (t, penuh = false) => `${t.getUTCDate()} ${(penuh ? BULAN_PENUH : BULAN)[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
 const pukul = t => String(t.getUTCHours()).padStart(2, "0") + ".00 UTC";
 
